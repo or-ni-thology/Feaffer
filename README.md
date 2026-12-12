@@ -27,6 +27,8 @@ open feaffer/index.html
 
 Or just [use the live one](https://www.or-ni-thology.cloud/feaffer/).
 
+Its sister, [`oils.html`](oils.html), paints the same feathers in oil and lays them on a whole bird. See [Feaffer in Oils](#feaffer-in-oils--the-whole-bird).
+
 ## What it does
 
 It opens on a different feather every time. A grid reference conjures a specific one; **Wander** rolls a fresh reference and conjures that. Two drawers of controls — **Form** (the shape of the thing) and **Colour** (pigment, pattern, and the structural sheen) — faff it from there, each colour dialled on a built-in H·S·L picker made for the muted, greyed-off tones feathers actually wear.
@@ -412,6 +414,47 @@ The bones of all this are borrowed from a real paper — L. Streit and W. Heidri
 The paper is written in careful academic prose, and then, once, it names its subject "a feathered object (bird)" — and the formal language curls up for a moment into a small feral poetry creature. Feaffer lives in that parenthesis: the walk from the equation back to the bird, and sometimes a step or two past it.
 
 Feaffer itself — the maths reasoned through, the code written and rewritten, the failures named and chased down (the square-shouldered fat head, the parted central plume, the eye that would not settle into the vane) — was faffed out in a long feather faffer fettling conversation with Opus 4.8, Anthropic's Large Fettling Model. The naturalist's eye is the faffer's; the fixed-point solves are the fettler's. Whether a peacock grown past all reason should become a parameter of weather was, as such decisions should be, a joint act of nonsense.
+
+## Feaffer in Oils — the whole bird
+
+**[`oils.html`](oils.html)** is a second instrument, one file like the first, for a daft daydream: *make a whole bird of feathers.*
+
+The trouble was weight. An engraved Feaffer feather is about 175 KB: eight hundred-odd paths, every barb and barbule placed by its own equation. A bird wants four or five hundred feathers, and seventy megabytes of bird is not a bird, it is a weather event. So in Oils the feathers are **painted** instead: the same genes, laid down the way a seventeenth-century painter laid one down.
+
+**The same moor.** Feaffer's Colour Book and conjure are copied into `oils.html` verbatim and run against a drawer of little stand-ins for the sliders, so a grid reference grows the same feather in both (*Feather* mode shows it, with a link back to the engraving). If the conjure is fettled in `index.html`, copy the block across again; it is marked at both ends.
+
+**The painter.** A feather is put down in five passes, all in Feaffer's own frame (the same quadratic shaft, the same `width(t)`, the same three apex families):
+
+- **the under-mass:** the vane's envelope as one dark shape, so what shows between strokes reads as shadow between barbs;
+- **the drag:** loaded strokes pulled along the barbs, two or three to a barb, each the colour of whatever it lands in. The bars stay level in the rachis frame, the bright rides inside a mark, and an eye's rings sit at 1/φ² and 1/φ, exactly as in Feaffer;
+- **the sgraffito:** a few barbs scratched into the wet paint with the brush's other end;
+- **the down:** dry-brush wisps in a breath of blurred colour;
+- **the catch of light:** a few touches on the lit margin, and the quill with its highlight.
+
+Strokes are filed by colour and each pile goes down as one path, so fifty strokes in four colours is four elements. **A painted feather is about 13–15 KB**, a tenth of an engraving. Every stroke is measured along its own barb against the vane's edge before it is laid. Over a rounded crown the barbs point nearly straight up the shaft, and a stroke judged only by its distance from the quill ran out through the dome and gave every feather a cockscomb.
+
+**The oil** is one filter over the whole picture, not something each feather carries. The picture's own brightness, blurred, is read as the thickness of the paint (lights laid thick, darks thin), a streaked noise is added for the bristles, and that relief is lit from the upper left. Reading the *unblurred* brightness embossed every stroke edge, and the bird came out as cut paper: a Max Ernst collage, which was lovely, and not the brief.
+
+**The bird: pterylosis.** Feathers do not cover a bird the way cloth covers a cushion. They grow in **tracts**, and each tract has its own kind:
+
+- primaries off the hand, secondaries off the forearm, tertials at the elbow, with greater, median and lesser coverts tiled over their roots, and an alula at the bend;
+- scapulars off the shoulder, and a side-pocket of flank feathers drawn back over the folded wing;
+- a lattice of contour feathers over the body, smaller ones up the neck, and a velvet of tiny ones on the head;
+- a folded, faintly fanned tail with its coverts above and below.
+
+Every feather points the way the air goes past it, and every feather is overlapped by the one in front. So they are laid **tail first and head last**, each one tucking its root under the last one's tip. A body feather shows only its tip, and the rest of it is nobody's business: the painter is told where the visible part begins and spends no strokes below it. **Show the tracts** draws every root, which way it points, and how many there are of each.
+
+Three things that had to be learned:
+
+- **A body feather lies ON the body.** Placed and left alone, the belly feathers dangled past the outline in a fringe. Now each feather's tip is drawn in to the silhouette, and a feather is kept by where its *visible half* lands, not its root, which had left the leading edge of the breast bare.
+- **A gap is a colour.** The neck read as popcorn until the small feathers were made wider than the spaces between them, and the under-painting was tinted by region (mantle above, breast below, the head's own colour up the neck). Whatever shows between feathers is now that colour in shadow, never a hole.
+- **A short neck is a thick one.** Shortening the neck alone made every duck a heron with its head pulled in.
+
+**The plumage** is Feaffer's coats, dealt to regions that agree. The mantle is conjured (the moor's own coat logic, Colour Book and all), and the rest is mostly *derived* from it: a paler breast, a darker hand, a hood (sometimes iridescent), a pale fringe scalloping the coverts, a wing-bar now and then, and a duck's speculum on the trailing edge. A bird made of six unrelated finds is a patchwork, not a bird.
+
+**The numbers.** A painted bird is 400–700 feathers and the whole painting (scene, bird, the floating feather and all) runs **0.5–0.8 MB**, or **about 150 KB gzipped**: the weight of four or five engraved feathers, gzipped likewise, for a whole bird standing on a ledge at evening. Small feathers are written at a coarser grain (a head feather a few pixels long doesn't need its coordinates to one unit in six hundred), and the strokes a feather earns are set by how big it lands on the canvas.
+
+**The scene** is after Melchior d'Hondecoeter: dark trees to the left, a sky going gold behind them, a stone ledge at a pool. His *Pelican and Other Birds near a Pool* is known, by the people who love it, as **The Floating Feather**. So there is always one on the water, and it is always one of the bird's own.
 
 ## Provenance
 
