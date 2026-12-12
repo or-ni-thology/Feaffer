@@ -18,7 +18,7 @@ The house rule: **if is feather, we should try.** Failure and frivolity is alway
 
 ## Running it
 
-It is one HTML file. No dependencies, no build, no install.
+It is one HTML file. No dependencies, no build, no install. (Put [`painter.js`](painter.js) beside it and a second medium appears, see below; without it Feaffer is exactly the one file it always was.)
 
 ```
 git clone https://github.com/YOURNAME/feaffer.git
@@ -27,11 +27,13 @@ open feaffer/index.html
 
 Or just [use the live one](https://www.or-ni-thology.cloud/feaffer/).
 
-Its sister, [`oils.html`](oils.html), paints the same feathers in oil and lays them on a whole bird. See [Feaffer in Oils](#feaffer-in-oils--the-whole-bird).
+Its sister, [`oils.html`](oils.html), paints the same feathers in oil and lays them on a whole bird. See [Feaffer in Oils](#feaffer-in-oils--the-whole-bird). Both share [`painter.js`](painter.js), so to host them, put all three files side by side.
 
 ## What it does
 
 It opens on a different feather every time. A grid reference conjures a specific one; **Wander** rolls a fresh reference and conjures that. Two drawers of controls — **Form** (the shape of the thing) and **Colour** (pigment, pattern, and the structural sheen) — faff it from there, each colour dialled on a built-in H·S·L picker made for the muted, greyed-off tones feathers actually wear.
+
+**Engraved or Painted.** A little switch in the stage's corner turns the feather between its two media. *Engraved* is the original: every barb drawn. *Painted* is the same feather laid in with a brush, by the same painter Feaffer in Oils uses to dress a bird. So a feather fettled here is painted stroke for stroke the way it will land on one. Every dial bites in both: density sets how many strokes, knit how tightly they close, wear splits the vane, and the shading and intensity dials model it as they do the engraving. A Specimen or Portrait taken in Painted is the painted feather, on a clear ground.
 
 Three ways to take a feather away:
 
@@ -422,6 +424,8 @@ Feaffer itself — the maths reasoned through, the code written and rewritten, t
 The trouble was weight. An engraved Feaffer feather is about 175 KB: eight hundred-odd paths, every barb and barbule placed by its own equation. A bird wants four or five hundred feathers, and seventy megabytes of bird is not a bird, it is a weather event. So in Oils the feathers are **painted** instead: the same genes, laid down the way a seventeenth-century painter laid one down.
 
 **The same moor.** Feaffer's Colour Book and conjure are copied into `oils.html` verbatim and run against a drawer of little stand-ins for the sliders, so a grid reference grows the same feather in both (*Feather* mode shows it, with a link back to the engraving). If the conjure is fettled in `index.html`, copy the block across again; it is marked at both ends.
+
+**One painter.** The painter is not copied: it lives once, in [`painter.js`](painter.js), and both pages load it, so Feaffer's Painted view and the bird can never disagree about how a feather is painted. It keeps all its little helpers inside one name, `Oil`, so they cannot trip over Feaffer's own. Feaffer's dials that a bird's feathers never set (density, knit, wear, shading, shade depth, the two intensities) each default to exactly what the painter did before it listened. Turned in Feaffer they bite; on the bird, nothing moves.
 
 **The painter.** A feather is put down in five passes, all in Feaffer's own frame (the same quadratic shaft, the same `width(t)`, the same three apex families):
 

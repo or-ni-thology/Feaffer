@@ -178,6 +178,17 @@
      one — which hid lightness and made the vague, greyed-off feather colours
      all but unreachable. */
   .stage { position: relative; }   /* the picker floats within the stage */
+
+  /* ——— the medium: Engraved (every barb, the original) or Painted (the same
+     feather laid in with a brush, as Feaffer in Oils will put it on a bird).
+     A small switch in the stage's corner, out of the feather's way; it hides
+     itself if painter.js is not beside this page. ——— */
+  .medium { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; }
+  .medium[hidden] { display: none; }
+  .medium button { flex: 0 0 auto; padding: .3rem .5rem; font-size: .56rem; letter-spacing: .12em;
+    background: var(--sheet); color: var(--sepia); border-color: var(--line); }
+  .medium button + button { border-left: none; }
+  .medium button[aria-pressed=true] { background: var(--sepia); border-color: var(--sepia); color: var(--ground); }
   .well { position: relative; display: inline-block; line-height: 0; }
   .well input[type=color] { pointer-events: none; }   /* the overlay does the talking */
   .wellhit { position: absolute; inset: 0; display: block; cursor: pointer; }
@@ -242,6 +253,10 @@
 
   <section class="stage">
     <svg id="feather" viewBox="0 0 400 640" preserveAspectRatio="xMidYMid meet" aria-label="A generated feather specimen"></svg>
+    <div class="medium" id="medium" role="group" aria-label="Medium" hidden>
+      <button type="button" id="mEngraved" aria-pressed="true" title="every barb drawn — the original">Engraved</button>
+      <button type="button" id="mPainted" aria-pressed="false" title="the same feather laid in with a brush, as Feaffer in Oils paints it onto a bird">Painted</button>
+    </div>
 
     <!-- ——— Feaffer's own HSL picker — floats here so the feather stays in
          view above it and recolours live as you slide ——— -->
@@ -433,6 +448,7 @@
 
 </main>
 
+<script src="painter.js"></script>
 <script>
 /* ---- seeded randomness ---- */
 function hashStr(s){ let h=1779033703^s.length;
@@ -2382,7 +2398,40 @@ function updateReadouts(){
   $('iridstr-v').textContent = P.iridstr.value+'%';
 }
 
-function render(){ updateReadouts(); drawFeather(); }
+function render(){ updateReadouts(); if(painted) paintFeatherView(); else drawFeather(); }
+
+/* ---- PAINTED: the same feather, in oils ----
+   Every slider and colour well is read exactly as drawFeather reads them, and
+   handed to the shared painter (painter.js) that Feaffer in Oils uses to dress
+   a bird — so what is fettled here is what lands on the bird, stroke for
+   stroke. Painted on a clear ground, so a Specimen taken in this view is a
+   painted feather you can drop anywhere. */
+let painted = false;
+function liveGenes(){
+  const g = {};
+  for(const k in P) g[k] = +P[k].value;
+  for(const k of ['pig1','pig2','bright','eyecol','eyecol2','iridcol','iridcol2']) g[k] = $(k).value;
+  g.irid = $('irid').checked; g.apexType = apexType; g.drawSeed = drawSeed;
+  return g;
+}
+function paintFeatherView(){
+  const g = liveGenes();
+  const ink = Oil.paintFeather(g, { detail: 1, seed: drawSeed, light: { x: -0.6, y: -0.8 } });
+  $('feather').innerHTML = `<defs>${Oil.oilDefs(400, 640)}</defs><g filter="url(#oil)"><g transform="translate(200 600)">${ink}</g></g>`;
+}
+function setMedium(p){
+  painted = p;
+  $('mEngraved').setAttribute('aria-pressed', !p); $('mPainted').setAttribute('aria-pressed', p);
+  try { localStorage.setItem('feaffer.medium', p ? 'painted' : 'engraved'); } catch(e){}
+  render();
+}
+if(typeof Oil !== 'undefined'){
+  $('medium').hidden = false;
+  $('mEngraved').addEventListener('click', () => setMedium(false));
+  $('mPainted').addEventListener('click', () => setMedium(true));
+  try { painted = localStorage.getItem('feaffer.medium') === 'painted'; } catch(e){}
+  $('mEngraved').setAttribute('aria-pressed', !painted); $('mPainted').setAttribute('aria-pressed', painted);
+}
 
 // ============================================================================
 //  ALISON'S COLOUR BOOK
