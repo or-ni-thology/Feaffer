@@ -1,0 +1,1778 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Feaffer in Oils</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=IBM+Plex+Mono:wght@400;500&display=swap');
+  :root {
+    --ground: #e6eaec;
+    --ink:   #2b2a24;
+    --sepia: #6f5f43;
+    --moor:  #4a5340;
+    --rust:  #8c5a3c;
+    --line:  #c3c7c3;
+    --faint: #7c7a70;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--ground); color: var(--ink);
+    font-family: 'EB Garamond', Georgia, serif; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .frame { max-width: 760px; margin: 0 auto; border: 1px solid var(--line); }
+  .head { padding: .8rem .9rem .6rem; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .head h1 { font-weight: 400; font-style: italic; font-size: 1.15rem; flex: 1 0 100%; letter-spacing: .01em; }
+  .head h1 small { font-family: 'IBM Plex Mono', monospace; font-style: normal; font-size: .62rem; color: var(--sepia); letter-spacing: .08em; margin-left: .4rem; }
+  #coord {
+    font-family: 'IBM Plex Mono', monospace; font-size: .9rem; letter-spacing: .08em;
+    padding: .4rem .55rem; border: 1px solid var(--line); background: #f4f5f4; color: var(--ink);
+    width: 11.5em;
+  }
+  button {
+    font-family: 'IBM Plex Mono', monospace; font-size: .7rem; letter-spacing: .04em;
+    padding: .45rem .75rem; border: 1px solid var(--moor); background: var(--moor); color: #eef0ea; cursor: pointer;
+  }
+  button.ghost { background: transparent; color: var(--moor); }
+  button[aria-pressed="true"] { background: var(--sepia); border-color: var(--sepia); color: #f3eee4; }
+  .modes { display: flex; gap: 0; margin-left: auto; }
+  .modes button { border-radius: 0; }
+  .stage { background: #17130d; line-height: 0; }
+  .stage svg { width: 100%; height: auto; display: block; }
+  .foot { padding: .55rem .9rem .8rem; font-size: .92rem; }
+  .readout { font-family: 'IBM Plex Mono', monospace; font-size: .66rem; color: var(--rust); letter-spacing: .04em; }
+  .note { color: var(--faint); font-style: italic; margin-top: .25rem; }
+  .note a { color: var(--moor); }
+  label.tog { font-family: 'IBM Plex Mono', monospace; font-size: .66rem; color: var(--sepia); display: inline-flex; gap: .3rem; align-items: center; margin-right: .8rem; cursor: pointer; }
+</style>
+</head>
+<body>
+<main class="frame">
+  <header class="head">
+    <h1>Feaffer in Oils <small>a feathered object (bird), after d'Hondecoeter</small></h1>
+    <input type="text" id="coord" value="SD 9421 7638" spellcheck="false" aria-label="Grid reference — a coordinate seeds a bird, or a feather">
+    <button id="conjure">Conjure</button>
+    <button id="wander" class="ghost">Wander</button>
+    <button id="save" class="ghost" title="the painting as SVG">Specimen &darr;</button>
+    <div class="modes" role="group" aria-label="What to paint">
+      <button id="mBird" class="ghost" aria-pressed="true">Bird</button>
+      <button id="mFeather" class="ghost" aria-pressed="false">Feather</button>
+    </div>
+  </header>
+  <section class="stage"><svg id="canvas" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1000" aria-label="A painted bird"></svg></section>
+  <footer class="foot">
+    <div>
+      <label class="tog"><input type="checkbox" id="tTracts"> show the tracts</label>
+      <label class="tog"><input type="checkbox" id="tOil" checked> oil &amp; varnish</label>
+    </div>
+    <div class="readout" id="readout"></div>
+    <div class="note" id="note"></div>
+  </footer>
+</main>
+
+<script>
+/* ============================================================================
+   FEAFFER IN OILS
+
+   Feaffer engraves a feather: hundreds of barbs, every one placed by the
+   equations a real feather more or less obeys, and a hundred and seventy-odd
+   kilobytes for the trouble. A bird wants three or four hundred of them, and
+   fifty megabytes of bird is not a bird, it is a weather event.
+
+   So here the feather is PAINTED instead. The same genes — the same conjure,
+   copied in below verbatim, so a grid reference grows the same feather it
+   grows in Feaffer — but laid down the way a seventeenth-century painter laid
+   one down: a dark under-mass, then loaded strokes dragged along the barbs,
+   each one the colour of the bar or band or eye it lands in, a few lines
+   scratched into the wet paint with the brush's other end, and a catch of
+   light on the margin. Forty-odd strokes instead of eight hundred paths. The
+   impasto, the drag and the canvas are one shared filter over the whole
+   picture, not something each feather has to carry.
+
+   And then, because a painted feather is cheap, they can be put on a bird.
+   ============================================================================ */
+
+/* ---- seeded randomness (Feaffer's own) ---- */
+function hashStr(s){ let h=1779033703^s.length;
+  for(let i=0;i<s.length;i++){ h=Math.imul(h^s.charCodeAt(i),3432918353); h=h<<13|h>>>19; }
+  return ()=>{ h=Math.imul(h^h>>>16,2246822507); h=Math.imul(h^h>>>13,3266489909); return (h^=h>>>16)>>>0; };
+}
+function mulberry(seed){ let a=seed; return ()=>{ a|=0; a=a+0x6D2B79F5|0;
+  let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
+
+/* ---- colour helpers (Feaffer's own) ---- */
+function hexToRgb(h){ const n=parseInt(h.slice(1),16); return {r:n>>16&255,g:n>>8&255,b:n&255}; }
+function hexToHsl(hex){
+  let {r,g,b} = hexToRgb(hex); r/=255; g/=255; b/=255;
+  const max=Math.max(r,g,b), min=Math.min(r,g,b), d=max-min;
+  let h=0, s=0, l=(max+min)/2;
+  if(d){
+    s = l>0.5 ? d/(2-max-min) : d/(max+min);
+    h = max===r ? (g-b)/d + (g<b?6:0) : max===g ? (b-r)/d + 2 : (r-g)/d + 4;
+    h/=6;
+  }
+  return { h:Math.round(h*360), s:Math.round(s*100), l:Math.round(l*100) };
+}
+
+/* ---- the conjure, run off the page ----
+   Feaffer's conjure writes its dice into the sliders and colour wells of its
+   own page. Here there are no sliders, so it is handed a drawer of little
+   holders shaped like them, and reads back what it wrote. Nothing in the
+   conjure itself is changed — which is the point: one moor, two media. */
+const _P = {}, _H = {};
+const P = new Proxy(_P, { get:(o,k)=> o[k] || (o[k] = {value:0}) });
+function $(id){ return _H[id] || (_H[id] = {value:'#7a7468', checked:false}); }
+let apexType = 0, drawSeed = 12345;
+function toggleIrid(){}
+function render(){}
+
+/* ---- copied verbatim from index.html: the Colour Book and the conjure ---- */
+const BRIGHTS = [
+  { name:'Jay Jewel',                                     hsl:[212,47,24] },
+  { name:'The Colour of Ravens When You Are Not Looking', hsl:[243,47,16] },
+  { name:'Faded Woodpecker',                              hsl:[ 99,28,28] },
+  { name:'Yaffle Moss',                                   hsl:[140,34,24] },  // wet green bark after rain
+  { name:'Goldcrest',                                     hsl:[ 42,47,43] },  // aka Woodcock Pilot
+  { name:'The Winnow of a Snipe',                         hsl:[ 24,86,18] },
+  { name:'At the Lek',                                    hsl:[  0,86,20] },
+  { name:'Crown Red',                                     hsl:[  0,62,26] },  // the yaffle's cap, a woodpecker's flash
+  { name:'The Quiet Beige',                               hsl:[ 34,20,42] },  // barely a colour, pure magic
+  { name:'Punk Flamingo',                                 hsl:[324,47,23], rare:true },  // gaudy only, and seldom
+];
+
+// THE HYDRANGEAS — hand-picked PALE base colourways, dried-flower muted: a ground
+// and a shade that belong together, dealt now and then by the pale coat as its
+// 'pressed-flower' pick, then patterned by a contrasting Bright. This is the
+// corner to fill from the windowsill jug — add a whimsical and it joins the drift.
+// {ground, shade} as [H,S,L].
+const HYDRANGEAS = [
+  { name:'Dried Hydrangea Mauve', ground:[318,13,80], shade:[320,16,57] },
+  { name:'Faded Bloom Blue',      ground:[210,14,80], shade:[214,17,55] },
+  { name:'Antique Sage',          ground:[102,10,78], shade:[ 98,15,53] },
+  { name:'Papery Lilac',          ground:[272,12,80], shade:[268,15,56] },
+  { name:'Old Parchment',         ground:[ 40,15,82], shade:[ 38,18,59] },
+];
+
+function conjureFrom(str){
+  const seedFn = hashStr(str);
+  const rng = mulberry(seedFn());
+  drawSeed = seedFn();  // lock the drawing rng to this coordinate
+
+  // ================= A DIE WITH A MIDDLE =================
+  //
+  // Every form dial used to be rolled flat across its whole range, and a flat
+  // die has no middle: the extreme is exactly as likely as the ordinary. Read
+  // off five hundred conjures the quartiles came out evenly spaced on every
+  // single one of them — len, width, angle, density, knit, down — which is
+  // what made a wander feel like noise rather than like a moor. Three dice
+  // averaged have a centre and thin tails, so the ordinary feather is common
+  // and the odd one is a find, which is what a walk is actually like.
+  const bell  = () => (rng()+rng()+rng())/3;
+  const span  = (lo,hi) => lo + bell()*(hi-lo);
+  const ispan = (lo,hi) => Math.round(span(lo,hi));
+  // a die that keeps a middle but leans toward the GOOD end. The square root
+  // pulls a centred roll upward without flattening it, so camber, knit and down
+  // land in the handsome upper reaches far oftener than the meh lower ones, and
+  // the low tail — the fish-bone weave, the sad flat, the invisible wisp — thins
+  // to a rarity instead of being a third of the moor. A good middle, not a mean one.
+  const spanH = (lo,hi) => lo + Math.sqrt(bell())*(hi-lo);
+  const ispanH= (lo,hi) => Math.round(spanH(lo,hi));
+  const pick  = ws => { let r = rng();
+    for(let i=0;i<ws.length;i++){ r -= ws[i]; if(r<=0) return i; } return ws.length-1; };
+
+  // ================= THE TRACT =================
+  //
+  // The conjure has always rolled a COAT first and then loaded the pattern
+  // dice to suit it, because a colourway mostly is its pattern. Nothing did
+  // that job for the SHAPE, so length, breadth, asymmetry, camber, down and
+  // aftershaft were six unrelated dice, and the moor grew short fat asymmetric
+  // flight feathers carrying a grouse's cloud of fluff. Half of it flew. A
+  // quarter of it was pressed flat.
+  //
+  // The missing variable has a name, and the name is WHERE ON THE BIRD. A
+  // feather does not have a length and a breadth and an asymmetry; it has a
+  // place it grew, and that place settles all of them at once. So a tract is
+  // rolled first and loads the form dice exactly the way the coat loads the
+  // pattern dice — the same mechanism, one drawer up.
+  //
+  // The shares are a walk's and not a bird's: you find what falls, and what
+  // falls is mostly body feathers and coverts. A primary is a lucky day.
+  const tract = ['flight','tail','covert','contour','fluff'][pick([0.13,0.11,0.24,0.31,0.21])];
+  // camber, knit and down are read with the leaning-high die; down floors now sit
+  // above the sad line everywhere (the red-kite rule: even a flight feather ends
+  // in a wisp, so all must) and fluff reaches a floating puffball. The last column
+  // is the AFTERSHAFT, and it changed shape: [chance, min, max]. It used to be
+  // rolled on every feather and come out invisible on most — tail could not pass
+  // 14, covert not 32, and the visible line is 50, so the roll was mostly wasted
+  // ink. Now it is a proper find: it seldom comes, but when it comes it SHOWS,
+  // and on the downy tracts it comes as a grouse's cloud.
+  const T = {
+    //         len        width     asym    camber   angle    density   knit    down     after[p,lo,hi]
+    // a flight feather: long, narrow, stiff and strongly asymmetric — barely any
+    // down (but never none, now) and no afterfeather at all: every part of it flies
+    flight : [[520,600],[40, 62],[55,95],[42,82],[30,44],[112,144],[66,92],[12,30],[0,   0, 0]],
+    // a tail feather: as long, broader, nearly symmetric; a little down, and a
+    // slim afterfeather once in a long while
+    tail   : [[500,600],[54, 86],[ 0,28],[34,70],[34,48],[104,140],[62,90],[14,36],[0.08,50,64]],
+    // a covert: short, broad, neat and round — the tidy roof-tiles of a wing, the
+    // feathers that most often carry the finery, and a modest plume now and then
+    covert : [[400,486],[62, 98],[ 0,18],[40,80],[40,56],[ 95,134],[60,90],[20,50],[0.14,50,74]],
+    // a contour feather: the body of the bird, the commonest thing on the ground
+    // beneath it — a proper plumaceous base and a real afterfeather when it comes
+    contour: [[430,534],[66,104],[ 0,14],[34,74],[42,60],[ 84,123],[52,86],[26,62],[0.24,55,86]],
+    // the fluff off a flank or a rump: mostly down, a puffball on a good day, and
+    // the tract that carries the grouse's cloud oftenest
+    fluff  : [[390,452],[74,112],[ 0, 8],[16,54],[48,68],[ 64,102],[42,78],[40,80],[0.42,60,95]]
+  }[tract];
+  P.len.value     = ispan(T[0][0], T[0][1]);
+  P.width.value   = ispan(T[1][0], T[1][1]);
+  // asymmetry snaps to nothing when it is nearly nothing. A bell die lands
+  // exactly on zero about never, so without this every feather on the moor came
+  // out very slightly lopsided — and a body feather is not slightly lopsided, it
+  // is symmetric. A tract whose range starts at 0 means it, and the snap is what
+  // lets it say so.
+  const asy = ispan(T[2][0], T[2][1]);
+  P.asym.value    = asy < 7 ? 0 : asy;
+  P.camber.value  = rng()<0.82 ? ispanH(T[3][0], T[3][1]) : 0;   // leaning high; a few still lie flat, on purpose
+  P.angle.value   = ispan(T[4][0], T[4][1]);
+  P.density.value = ispan(T[5][0], T[5][1]);
+  // the knit: half to three quarters is a feather in good order — the barbules
+  // invisible at a glance and unmistakable close up, which is how they behave
+  // on the bird. Never quite the whole way, because a vane zipped to the very
+  // ends of its barbs has no margin left to be crisp with.
+  P.knit.value    = ispanH(T[6][0], T[6][1]);
+  // and never none: a feather with no plumaceous base at all is not a feather,
+  // it is a leaf. The floor is the conjure's; the slider still goes to zero for
+  // anyone who would like to see the leaf.
+  P.down.value    = ispanH(T[7][0], T[7][1]);
+  // the afterfeather is a find, not a Tuesday — a second downy plume is the most
+  // expensive thing a feather can put on, so it seldom rolls at all. But it used
+  // to be rolled on EVERY feather and leaned so hard-short that it came out below
+  // the visible line on nearly all of them: tail could not pass 14, covert not 32,
+  // and 50 is where a plume begins to show past the vane's own down, so the roll
+  // was mostly wasted ink. Now the tract holds its odds outright (see the T table)
+  // and when the die says yes it lands visible — 50 and up, leaning toward the
+  // grouse's whole cloud. Rarer than before, and never invisible.
+  P.after.value   = (T[8][0] && rng() < T[8][0]) ? ispanH(T[8][1], T[8][2]) : 0;
+  // the curve is the wind it grew against, and a long stiff feather carries more
+  // of it than a little round one does. A fat-tailed die, not a bell: the sign is
+  // a coin, the size a power roll that reaches its whole amplitude often enough
+  // that a proper scimitar is a find you actually make, not a myth a centred die
+  // keeps promising. (The big ones land past the slider's ninety and rest there.)
+  P.curve.value   = Math.round((rng()<0.5?-1:1)*Math.pow(rng(),2.2)*(tract==='fluff' ? 56 : tract==='covert' ? 80 : 96));
+  // the apex family follows the tract too: a dome is the moor's common coin
+  // everywhere, the acuminate belongs to what flies and what steers, and the
+  // truncate is a wing feather's cut edge
+  apexType = pick({ flight :[0.58,0.40,0.02], tail   :[0.40,0.30,0.30],
+                    covert :[0.80,0.04,0.16], contour:[0.86,0.06,0.08],
+                    fluff  :[0.96,0.02,0.02] }[tract]);
+  P.apex.value    = ispan(12, 88);
+  // age & wear stays a hand control, off the wander entirely: even a little
+  // damage catches the eye and distracts from the odd bird underneath. Every
+  // conjured feather arrives pristine.
+  P.wear.value    = 0;
+
+  // THE PLUMAGE — coat first, and the pattern dice loaded to suit it,
+  // because a colourway mostly IS its pattern: the hand-made feathers
+  // that sing are white-and-black, white-and-brown, white-and-anything,
+  // the dark carried in bold bars and heavy tips. (For a long while
+  // every coordinate rolled its pigment from one earthy corner of the
+  // wheel — lovely, but brown, and brown, and brown. No longer. And no
+  // apology to the feathers redrawn today: until the day we declare the
+  // moor DEFINED, a fettle is a feather free-for-all, and nobody is
+  // owed the feather a coordinate grew last week.)
+  P.bars.value = 0; P.barside.value = 0; P.baredge.value = 0;
+  P.tipband.value = 0; P.speck.value = 0; P.margin.value = 0; P.marble.value = 0;
+  P.brightcover.value = 0;
+  // the colour-density cockpit resets to 'as grown' on every conjure — these
+  // three stay hand dials, so Wander always deals a plainly-dyed feather.
+  // The moor's survey settled two of them below 'as grown': the SHADING comes
+  // down to a whisper (a light shape is all the form a barbed vane needs — the
+  // rest was the multiply murking pale feathers to pewter), and the SHADE DEPTH
+  // sits low, so the plain vane stays near its ground and the shade shows where
+  // it sings — in the marks — rather than washing the body. The scalpel is still
+  // in the drawer for a yaffle (shade depth to nothing hides it from the base).
+  P.shadedepth.value = 15; P.groundint.value = 100; P.markint.value = 100; P.shading.value = 30;
+  // the grain of the spotting, rolled apart from the amount of it. Fine freckling
+  // is still the moor's common coin, but a proper blotch is a find worth making,
+  // so the die is BIMODAL now rather than merely leaning small: mostly fine, and
+  // sometimes frankly big — both ends are a joy, and the indecisive middle less so.
+  P.specksize.value = rng()<0.7 ? Math.floor(Math.pow(rng(),1.7)*44)
+                                : 44 + Math.floor(rng()*56);
+  // three shared hands for the pattern dice below. SPECKLE runs the full gamut a
+  // real breast does — a lone spot or two, the honest freckle, or a velvet of
+  // spots — because the mid-range alone was where we kept getting stuck. TB is the
+  // terminal band, bimodal on purpose: a whisper at the very tip, or a fat half-
+  // feather slab. ONEWEB commits the bars to a single web, decided once at the end.
+  const speckle = () => { const r=rng();
+    return r<0.16 ? 5 + Math.floor(rng()*10)        // a lone spot or two
+         : r<0.76 ? 20 + Math.floor(rng()*38)       // the honest freckle
+         :          66 + Math.floor(rng()*34); };   // a velvet of spots
+  const tb = () => rng()<0.55 ? 5 + Math.floor(rng()*8)     // a hint at the tip
+                              : 26 + Math.floor(rng()*14);  // a fat cut
+  const oneWeb = () => 58 + Math.floor(rng()*42);
+  // ...and the coat is dealt the tract's own hand. A flight feather is rarely a
+  // gaudy one and a bit of rump fluff is almost never a bold two-tone, while a
+  // covert is where a bird keeps its finery. The coats themselves are untouched
+  // — only how often each of them is dealt.
+  // the flat plain brown is trimmed back a little on every tract, and the share
+  // it gives up goes mostly to the PALE ground — the French-grey pigeon, and the
+  // home of the beige marble. The beige is not reduced; it is redirected to the
+  // exquisite kind. The pheasants keep their fawn.
+  // ...and a SLATE is added to the deck — the cool side of the moor the warm
+  // browns never let in. It takes its share mostly from the browns and the fawns
+  // (the tea-stain the pages were forever washing) and a little from the two-
+  // tones, so the moor cools without losing its gamebirds. It flies (harriers and
+  // cuckoos do) and it bodies (the ouzel, the grey wagtail), so it lands heaviest
+  // on flight, contour and covert.
+  const coat = ['brown','pale','dark','twotone','fawn','gaudy','slate'][pick(
+    { flight :[0.18,0.07,0.18,0.28,0.12,0.02,0.15],
+      tail   :[0.20,0.06,0.11,0.25,0.20,0.05,0.13],
+      covert :[0.11,0.11,0.09,0.33,0.13,0.13,0.10],
+      contour:[0.12,0.15,0.13,0.22,0.15,0.09,0.14],
+      fluff  :[0.18,0.30,0.11,0.07,0.18,0.04,0.12] }[tract])];
+  if(coat==='brown'){
+    // the moor's own ground note — kept, but patterned more often than plain, and
+    // marbled oftener still
+    const h1 = 26 + rng()*24, s1 = 25 + rng()*30, l1 = 28 + rng()*20;
+    $('pig1').value = hslToHex(h1, s1, l1);
+    $('pig2').value = hslToHex(h1-4+rng()*8, s1*0.8, l1*0.45);
+    if(rng()<0.62){
+      P.bars.value = 3 + Math.floor(rng()*7);
+      P.baredge.value = Math.floor(rng()*rng()*100);
+    }
+    if(rng()<0.35) P.tipband.value = tb();
+    if(rng()<0.4)  P.speck.value = speckle();
+    // the moor is largely gamebird, and a gamebird is largely vermiculated
+    if(+P.bars.value>0 && rng()<0.6){
+      P.marble.value = 30 + Math.floor(rng()*55);
+      P.bars.value = 6 + Math.floor(rng()*7);
+    }
+    // a pale rim is the moor's commonest finish — the scaled look of a wren, a
+    // dunnock, a juvenile's fresh edging — with a lighter hand than before
+    if(rng()<0.45) P.margin.value = -(12 + Math.floor(rng()*32));
+  } else if(coat==='pale'){
+    // dove-greys and off-whites — the curly little ones from under everything, the
+    // French-grey pigeon, softly barred or faintly freckled when marked at all...
+    // and now, from ALISON'S COLOUR BOOK, a dried HYDRANGEA a third of the time:
+    // a hand-picked pale colourway, muted as a pressed flower, that a contrasting
+    // Bright then patterns. (The old EXQUISITE beige — a warm shade marbled across
+    // near-white — is still here as the other pale voice.)
+    if(rng()<0.30 && HYDRANGEAS.length){
+      const H  = HYDRANGEAS[Math.floor(rng()*HYDRANGEAS.length)];
+      const jg = (a,b)=> a - b/2 + rng()*b;      // a whisper of jitter, so no two press quite alike
+      $('pig1').value = hslToHex(jg(H.ground[0],10), jg(H.ground[1],6), jg(H.ground[2],6));
+      $('pig2').value = hslToHex(jg(H.shade[0], 10), jg(H.shade[1], 8), jg(H.shade[2], 8));
+      P.bars.value = 4 + Math.floor(rng()*6);    // a mark for the Bright to ride
+      P.baredge.value = 20 + Math.floor(rng()*50);
+      if(rng()<0.5) P.marble.value = 26 + Math.floor(rng()*46);
+      if(rng()<0.4) P.margin.value = -(10 + Math.floor(rng()*18));
+    } else {
+      const hp = 30 + rng()*30;
+      const beige = rng()<0.42;
+      $('pig1').value = hslToHex(hp, 4 + rng()*10, 76 + rng()*12);
+      $('pig2').value = beige ? hslToHex(34 + rng()*12, 20 + rng()*16, 48 + rng()*12)
+                              : hslToHex(hp, 3 + rng()*8, 34 + rng()*16);
+      if(beige){
+        // faint bars for the marble to wander on, then let it wander
+        P.bars.value = 5 + Math.floor(rng()*7);
+        P.baredge.value = 20 + Math.floor(rng()*50);
+        P.marble.value = 34 + Math.floor(rng()*50);
+        if(rng()<0.4) P.margin.value = -(10 + Math.floor(rng()*20));
+      } else if(rng()<0.4){
+        P.bars.value = 2 + Math.floor(rng()*5);
+        P.baredge.value = 20 + Math.floor(rng()*60);
+      } else if(rng()<0.4) P.speck.value = speckle();
+    }
+  } else if(coat==='dark'){
+    // the blackbird's undercarriage — near-black over true black, warm-
+    // tinged or oil-cool by the toss. And DENSE: a black feather is a
+    // solid pointy job, not a wisp, so a thin weave thickens.
+    const hd = rng()<0.52 ? 210 + rng()*50 : 18 + rng()*24;   // leaning cool now — the ouzel and the raven wash charcoal-blue, not brown-black
+    $('pig1').value = hslToHex(hd, 6 + rng()*14, 14 + rng()*10);
+    $('pig2').value = hslToHex(hd, 8 + rng()*12, 4 + rng()*5);
+    if(rng()<0.25) P.bars.value = 3 + Math.floor(rng()*6);   // self-coloured, barely-there
+    if(rng()<0.3)  P.margin.value = -(10 + Math.floor(rng()*22));   // the blackbird's faint fringe, lighter
+    if(+P.density.value < 105) P.density.value = 105 + Math.floor(rng()*45);
+  } else if(coat==='twotone'){
+    // WHITE-AND-ANYTHING — the contrasty ones, the biggest share on the
+    // moor now because they simply work: a white ground and one dark to
+    // carry — black first, then brown, rust, slate, or a jewel. Pattern
+    // is not optional here; a two-tone IS its pattern. Bold bars, a
+    // heavy terminal band, or both at once — sometimes on one web only.
+    const u = rng();
+    const sh = u<0.40 ? [ 20+rng()*20,  2+rng()*8,   5+rng()*9 ]    // black
+             : u<0.65 ? [ 22+rng()*14, 35+rng()*20, 15+rng()*11]    // brown
+             : u<0.77 ? [ 12+rng()*12, 55+rng()*20, 27+rng()*11]    // rust
+             : u<0.89 ? [205+rng()*28, 16+rng()*18, 20+rng()*10]    // slate
+             :          [200+rng()*66, 38+rng()*16, 15+rng()*11];   // jewel — dark & muted
+    $('pig1').value = hslToHex(35 + rng()*20, 2 + rng()*7, 84 + rng()*10);
+    $('pig2').value = hslToHex(sh[0], sh[1], sh[2]);
+    const pat = rng();
+    if(pat<0.45)      P.bars.value = 4 + Math.floor(rng()*7);
+    else if(pat<0.75) P.tipband.value = tb();
+    else { P.bars.value = 3 + Math.floor(rng()*5); P.tipband.value = tb(); }
+    if(+P.bars.value>0){
+      P.baredge.value = Math.floor(rng()*rng()*80);
+      // a marbled two-tone now and then — a dark wandering across the white
+      if(rng()<0.3){ P.marble.value = 28 + Math.floor(rng()*45); P.bars.value = 6 + Math.floor(rng()*7); }
+    }
+    if(rng()<0.25) P.speck.value = speckle();
+    if(rng()<0.3)  P.margin.value = 14 + Math.floor(rng()*30);   // a dark rim on white, lighter
+    if(+P.density.value < 100) P.density.value = 100 + Math.floor(rng()*45);
+  } else if(coat==='fawn'){
+    // warm buff over deep sepia, and never plain — barred like a woodcock's wing
+    // as often as spotted like a thrush's breast, and marbled like a pheasant
+    const hf = 30 + rng()*16;
+    $('pig1').value = hslToHex(hf, 28 + rng()*17, 58 + rng()*14);
+    $('pig2').value = hslToHex(hf - 4 + rng()*8, 35 + rng()*15, 16 + rng()*10);
+    if(rng()<0.5){
+      P.bars.value = 3 + Math.floor(rng()*6);
+      P.baredge.value = 20 + Math.floor(rng()*60);
+    } else P.speck.value = speckle();
+    if(+P.bars.value>0 && rng()<0.55){
+      P.marble.value = 25 + Math.floor(rng()*55);
+      P.bars.value = 6 + Math.floor(rng()*7);
+    }
+    if(rng()<0.3) P.tipband.value = tb();
+    if(rng()<0.5) P.margin.value = (rng()<0.7?-1:1)*(14 + Math.floor(rng()*28));
+  } else if(coat==='slate'){
+    // THE COOL COAT — the moor's grey side, and the one the warm browns kept
+    // out. A hen harrier gone ghost over the heather; a cuckoo's hawk-barred
+    // back; the slate of a grey wagtail; the sooty char of a ring ouzel. It is
+    // MUTED in the feather — a grey vane is every bit as feathery as a sepia one
+    // — but its SHADE runs cool, which is the one thing the pages of the other
+    // toy have never once washed. Blue-grey through true slate to char, over a
+    // ground of cool cloud-white.
+    const hs = 198 + rng()*36;                                         // 198–234, the cool quarter of the wheel
+    const ghost = rng()<0.34;                                          // the harrier: pale, faint, barely-there
+    $('pig1').value = hslToHex(hs, 4 + rng()*8, 82 + rng()*10);        // cool cloud-white
+    $('pig2').value = ghost ? hslToHex(hs,  8 + rng()*10, 46 + rng()*14)   // ghost silver
+                            : hslToHex(hs, 14 + rng()*18, 18 + rng()*18);  // slate / char
+    // barred like a cuckoo more often than not; a ghost wears the faintest hand
+    if(rng()<0.6){
+      P.bars.value = (ghost?2:4) + Math.floor(rng()*6);
+      P.baredge.value = 20 + Math.floor(rng()*60);
+    } else P.speck.value = speckle();
+    if(rng()<0.35) P.tipband.value = tb();
+    if(rng()<0.42) P.margin.value = -(10 + Math.floor(rng()*24));      // a pale silver rim
+    if(ghost && +P.bars.value>0) P.marble.value = 20 + Math.floor(rng()*42);  // the harrier's soft vermiculation
+  } else {
+    // and these being imaginary feathers, a few may as well say so: a
+    // pale ground whose marks — spots, bars, band, the darkened base,
+    // all of them the shade's creatures — come out jewel blue, teal,
+    // violet, and now and then a WOODPECKER green (wet moss after rain).
+    // No moor bird grew these. No matter; no moor did either.
+    const hj = rng()<0.24 ? 96 + rng()*54 : 168 + rng()*152;   // a green pocket (woodpecker / moss), else the jewels
+    $('pig1').value = hslToHex(30 + rng()*30, 6 + rng()*12, 70 + rng()*16);
+    $('pig2').value = hslToHex(hj, 45 + rng()*25, 24 + rng()*16);
+    if(rng()<0.5){
+      P.bars.value = 3 + Math.floor(rng()*7);
+      P.baredge.value = Math.floor(rng()*rng()*80);
+    } else P.speck.value = speckle();
+    if(rng()<0.3) P.tipband.value = tb();
+  }
+  // ONE-SIDED BARRING, decided once for every coat: when bars are present and not
+  // wandering as marble, they should more often COMMIT — a clean single web, or
+  // (by staying put) clean both — instead of the half-hearted middle we lived in.
+  // A marbled bar has no side to take, so it is left alone; and the symmetric
+  // barred feather, the owl's, is simply the one that never gets pushed.
+  if(+P.bars.value>0 && +P.marble.value===0 && rng()<0.5) P.barside.value = oneWeb();
+
+  // THE BRIGHT — now the moor's MAIN way to pattern a feather, and the reason is
+  // the whole of the colour survey in one line: a mark sings when its colour is
+  // DIFFERENT from the base, and the Bright is the one pigment always independent
+  // of the ground/shade pair. The ramp marks murk exactly where ground and shade
+  // sit close — the browns, the fawns — because there a "bar" is only the base
+  // dragged toward its own shadow. So on those coats the Bright is reached for
+  // hard and painted over the marks already laid; where the base is a genuine
+  // two-tone (the black-and-white ones, the ouzel) the ramp already sings and the
+  // Bright is the goldfinch's extra rather than the cure. It still rides an
+  // existing mark and makes none of its own, so a plain feather stays plain.
+  const hasMark = +P.bars.value>0 || +P.tipband.value>0 || +P.speck.value>0
+                  || +P.margin.value!==0;
+  // how often, by coat. The close-pair coats lead hard now — their patterns were
+  // the muddy ones. The two-tone sings by its own contrast, so a Bright on it is
+  // taken often but not always; the gaudy always says yes.
+  const brightOdds = coat==='gaudy' ? 0.92
+                   : coat==='brown' || coat==='fawn' ? 0.80
+                   : coat==='pale'  || coat==='slate'? 0.66
+                   : coat==='twotone'? 0.55
+                   : coat==='dark'  ? 0.42 : 0.6;
+  if(hasMark && rng() < brightOdds){
+    // The anchors come from ALISON'S COLOUR BOOK at the top of the file — edit
+    // them there. They render far louder In The Feather than their numbers
+    // threaten, and are jittered here so no two are alike. Warm is FOOD (flat,
+    // matt), cool is LIGHT (a blaze that rides the tilt): the tool reads which
+    // from the hue, so nothing is asked.
+    const jit = (a,b)=> a - b/2 + rng()*b;
+    const dye = a => hslToHex(jit(a[0],10), jit(a[1],10), jit(a[2],7));
+    const POOL  = BRIGHTS.filter(b => !b.rare);   // the everyday deal; rares are dealt only on their own occasion
+    const rares = BRIGHTS.filter(b =>  b.rare);
+    // A pattern sings when it DIFFERS from the base, so the anchor is picked by
+    // how far its hue sits from the ground's, around the circle — a warm bright
+    // shuns a warm brown. Near hues are made rare rather than forbidden, so the
+    // odd tone-on-tone whisper still turns up. A greyed-off base has no hue worth
+    // contrasting, so there the whole pool is dealt evenly instead.
+    const base = hexToHsl($('pig1').value);
+    const arc  = h => { let d = Math.abs(h - base.h) % 360; return d > 180 ? 360 - d : d; };
+    const wts  = POOL.map(b => base.s < 14 ? 1 : 0.12 + arc(b.hsl[0])/180);
+    let sum = wts.reduce((x,y)=>x+y,0), r = rng()*sum, idx = wts.length-1;
+    for(let i=0;i<wts.length;i++){ r -= wts[i]; if(r<=0){ idx = i; break; } }
+    if(coat==='gaudy' && rares.length && rng()<0.12)
+      $('bright').value = dye(rares[Math.floor(rng()*rares.length)].hsl);   // the rare Punk Flamingo & kin
+    else
+      $('bright').value = dye(POOL[idx].hsl);
+    // the cover: a full claim more often now — a whole bar or band in the
+    // Bright's own colour is the clearest pattern the moor wears — with the
+    // two-band finish (sensible root, loud tip) still the other half of the time.
+    P.brightcover.value = rng()<0.5 ? 42 + Math.floor(rng()*38)
+                                    : 82 + Math.floor(rng()*18);
+  }
+
+  // iridescence: RARE now, and we shall see if it is pined for. It never sat
+  // happily with every colour, and the Bright carries most of the joy it used to,
+  // so the base rate is cut hard — if the moor starts wanting a starling badly
+  // enough to walk miles for one, the dial comes back up. The pale and the two-
+  // tones still never conjure a sheen: screen-blent light has nothing to say over
+  // white. (Dialled by hand it still burns exactly as hard as you ask it to.)
+  const dazzling = rng() < 0.045 && coat!=='pale' && coat!=='twotone';
+  $('irid').checked = dazzling;
+  toggleIrid();
+  if(dazzling){
+    const jh = rng();
+    const jewels = [['#1f6f8c','#5e2f7a'],['#2f7a4a','#7a5a1f'],['#3a2f8c','#8c2f6a'],['#0e6b6b','#6b2f8c'],['#7a2f2f','#2f4a8c']];
+    const pair = jewels[Math.floor(jh*jewels.length)];
+    $('iridcol').value = pair[0]; $('iridcol2').value = pair[1];
+    P.iridpos.value = 45+Math.floor(rng()*45);
+    P.iridspread.value = 30+Math.floor(rng()*55);
+    P.iridstr.value = 30+Math.floor(rng()*28);
+  }
+
+  // the peacock possibility. Eight years ago one landed on Dad's roof, so the
+  // odds are real — but roof-rare, and the old one-in-eleven was a whole flock on
+  // the cobbles outside the Alston coop. About one in twenty-eight now: a genuine
+  // red-letter walk, not a Tuesday.
+  const roofBird = rng() < 0.036;
+  if(roofBird){
+    P.eye.value = 40 + Math.floor(rng()*55);
+    P.eyepos.value = 55 + Math.floor(rng()*28);
+    const eyes = [['#1d3f8f','#8a6a2f'],['#232a6e','#7c8a2f'],['#12406e','#8a5a3c'],['#0f5a52','#8a6a2f']];
+    const pe = eyes[Math.floor(rng()*eyes.length)];
+    $('eyecol').value = pe[0]; $('eyecol2').value = pe[1];
+    if(!$('irid').checked){
+      // an eye almost never travels without its sheen
+      $('irid').checked = true; toggleIrid();
+      $('iridcol').value = '#1f6f8c'; $('iridcol2').value = '#2f7a4a';
+      P.iridpos.value = P.eyepos.value;
+      P.iridspread.value = 35 + Math.floor(rng()*30);
+      P.iridstr.value = 28 + Math.floor(rng()*20);
+    }
+  } else {
+    P.eye.value = 0;
+  }
+  // the cast: among the roof-birds, a few wear the eye sent off a web
+  P.eyeside.value = 0;
+  P.eyepupil.value = 0;   // the peacock keeps its solid heart; the window is a hand-tuned trick
+  if(roofBird && rng() < 0.25){
+    P.eyeside.value = (rng()<0.5?-1:1)*(30+Math.floor(rng()*55));
+  }
+
+  render();
+}
+
+function hslToHex(h,s,l){ s/=100; l/=100;
+  const k=n=>(n+h/30)%12, a=s*Math.min(l,1-l);
+  const f=n=>l-a*Math.max(-1,Math.min(k(n)-3,Math.min(9-k(n),1)));
+  const to=x=>Math.round(255*x).toString(16).padStart(2,'0');
+  return `#${to(f(0))}${to(f(8))}${to(f(4))}`;
+}
+/* ---- end of the verbatim conjure ---- */
+
+function genesFrom(ref){
+  for(const k in _P) delete _P[k];
+  for(const k in _H) delete _H[k];
+  conjureFrom(ref);
+  const g = {};
+  for(const k in _P) g[k] = +_P[k].value;
+  for(const k of ['pig1','pig2','bright','eyecol','eyecol2','iridcol','iridcol2']) g[k] = $(k).value;
+  g.irid = !!$('irid').checked;
+  g.apexType = apexType; g.drawSeed = drawSeed;
+  return g;
+}
+
+/* ============================================================================
+   THE PAINTER
+   ============================================================================ */
+const PI = Math.PI;
+const clamp = (v,a,b) => v<a ? a : v>b ? b : v;
+const lerp  = (a,b,t) => a + (b-a)*t;
+const sstep = (a,b,x) => { const t = clamp((x-a)/(b-a),0,1); return t*t*(3-2*t); };
+const smin  = (a,b,k) => { const h = Math.max(0, 1-Math.abs(a-b)/k); return Math.min(a,b) - h*h*k*0.25; };
+const cl255 = v => v < 0 ? 0 : v > 255 ? 255 : v|0;
+const hx    = c => '#' + ((1<<24)|(cl255(c.r)<<16)|(cl255(c.g)<<8)|cl255(c.b)).toString(16).slice(1);
+const mul   = (c,k) => ({r:c.r*k, g:c.g*k, b:c.b*k});
+const mix   = (a,b,t) => ({r:a.r+(b.r-a.r)*t, g:a.g+(b.g-a.g)*t, b:a.b+(b.b-a.b)*t});
+const luma  = c => 0.299*c.r + 0.587*c.g + 0.114*c.b;
+const LEAD  = {r:246, g:236, b:214};          // lead white, warmed by the oil
+const UMBER = {r:28,  g:20,  b:12};           // the shadow every colour falls into
+const lift  = (c,k) => mix(c, LEAD, k);
+const sink  = (c,k) => mix(c, UMBER, k);
+const grey  = c => { const l = luma(c); return {r:l,g:l,b:l}; };
+
+/* Integer coordinates, welded where the grammar allows. A painted feather is
+   drawn in Feaffer's own 400×640 units and then scaled onto the bird, so a
+   whole unit is never more than a pixel and usually a tiny fraction of one. */
+const I = Math.round;
+/* The grain a feather is written at. A head feather a few pixels long does not
+   need its coordinates to a single unit of a 600-unit feather, so the painter
+   can be told to write in coarser units — every number a digit shorter — and
+   the transform that places it scales back up by the same. */
+let GRAIN = 1;
+function pt(x,y){ const a=I(x/GRAIN), b=I(y/GRAIN); return a + (b<0 ? '' : ' ') + b; }
+function cat(a,b){ return b[0]==='-' ? a+b : a+' '+b; }
+
+/* A loaded brush: fat a third of the way in, dragging thin to its end. Two
+   quadratic flanks about a spine — the cheapest closed shape that reads as a
+   stroke rather than a blob. */
+function dab(cx,cy,dx,dy,len,th,rnd){
+  const h = len/2, nx = -dy, ny = dx;
+  const x0 = cx-dx*h, y0 = cy-dy*h, x1 = cx+dx*h, y1 = cy+dy*h;
+  const bx = cx+dx*h*0.12, by = cy+dy*h*0.12;
+  const w1 = th*(0.8+rnd()*0.5)*2, w2 = th*(0.8+rnd()*0.5)*2;
+  const a = pt(x0,y0);
+  return 'M'+a+'Q'+cat(pt(bx+nx*w1, by+ny*w1), pt(x1,y1))+'Q'+cat(pt(bx-nx*w2, by-ny*w2), a)+'Z';
+}
+function blob(cx,cy,dx,dy,rl,rw){        // a round touch of the brush tip
+  const nx=-dy, ny=dx;
+  const p0=pt(cx-dx*rl, cy-dy*rl), p1=pt(cx+dx*rl, cy+dy*rl);
+  return 'M'+p0+'Q'+cat(pt(cx-dx*rl*0.1+nx*rw*2, cy-dy*rl*0.1+ny*rw*2), p1)
+           +'Q'+cat(pt(cx+dx*rl*0.1-nx*rw*2, cy+dy*rl*0.1-ny*rw*2), p0)+'Z';
+}
+
+/* The palette on the painter's board: every stroke is filed under its layer
+   and colour, and each pile goes down as ONE path. Fifty strokes of four
+   colours are four elements, not fifty. */
+function Board(){
+  const piles = new Map();
+  return {
+    fill(layer, col, d, op){ const k = layer+'|f|'+hx(col)+'|'+(op||1);
+      (piles.get(k) || piles.set(k, []).get(k)).push(d); },
+    line(layer, col, d, w, op){ w = Math.max(0.5, I(w/GRAIN*2)/2); const k = layer+'|s|'+hx(col)+'|'+(op||1)+'|'+w;
+      (piles.get(k) || piles.set(k, []).get(k)).push(d); },
+    out(){
+      return [...piles.entries()].sort((a,b)=> parseFloat(a[0]) - parseFloat(b[0])).map(([k,ds]) => {
+        const [, kind, col, op, w] = k.split('|');
+        const o = op !== '1' ? ` opacity="${op.replace(/^0\./, '.')}"` : '';
+        return kind === 'f'
+          ? `<path fill="${col}"${o} d="${ds.join('')}"/>`
+          : `<path fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round"${o} d="${ds.join('')}"/>`;
+      }).join('');
+    }
+  };
+}
+
+/* paintFeather — the same genes as Feaffer, in the same frame (base at the
+   origin, tip up at y = −len), returned as SVG to be dropped into a <g> and
+   moved wherever a bird wants it.
+     o.detail  0..1  how many strokes it earns (a head feather earns three)
+     o.from    0..1  where along the shaft the visible part begins: a body
+                     feather's root is under its neighbour, so nobody paints it
+     o.light   {x,y} toward the light, in the feather's own frame
+     o.shadow  {x,y} the cast shadow's offset, in the feather's own frame
+     o.tone    a multiplier for where it sits in the bird's own light       */
+function paintFeather(g, o = {}){
+  GRAIN = o.grain || 1;
+  try { return paintFeatherInk(g, o); } finally { GRAIN = 1; }
+}
+function paintFeatherInk(g, o){
+  const rnd = mulberry(((o.seed ?? g.drawSeed ?? 1) ^ 0x5bd1e995) >>> 0);
+  const det  = clamp(o.detail ?? 1, 0.02, 1);
+  const from = o.from || 0;
+  const tone = o.tone || 1;
+  const Lv   = o.light || {x:-0.6, y:-0.8};
+
+  const L = +g.len, vW = +g.width, curv = +g.curve || 0;
+  const ang = (+g.angle || 45) * PI/180, latK = Math.cos(ang);
+  const asym = (+g.asym || 0)/100, camber = (+g.camber || 0)/100;
+  const aType = g.apexType || 0, aDeg = (+g.apex || 50)/100;
+  const downFrac = (+g.down || 0)/100;
+
+  // ---- the vane's envelope: Feaffer's widthAt, the three apex families ----
+  const peak  = aType===1 ? 0.63 - aDeg*0.24 : 0.63;
+  const pBase = (1-peak)*L/(vW*latK);
+  const pApex = aType===2 ? Math.max(2.5, pBase*1.15) : Math.max(1.4 + aDeg*0.6, pBase*(0.6 + aDeg*1.2));
+  const kFine = 0.9 + aDeg*1.3;
+  const SH = 0.17;
+  const tEnd = aType===2 ? 0.94 : 0.995;
+  const cutK = (0.02 + aDeg*0.22)*L;
+  function wAt(t){
+    if(t >= 1) return 0;
+    let w;
+    if(t < peak){ const u = t/peak; w = SH + (1-SH)*Math.pow(Math.sin(u*PI/2), 0.85); }
+    else { const u = (t-peak)/(1-peak);
+      w = aType===1 ? Math.pow(1-u, kFine) : Math.sqrt(Math.max(0, 1 - Math.pow(u, pApex))); }
+    w = Math.max(0, w)*vW;
+    if(aType===2) w = Math.max(0, smin(w, Math.max(0, tEnd - t)*L*1.4, cutK));   // the shear
+    return w;
+  }
+  const hw = (t, side) => wAt(t) * (side>0 ? 1 - asym*0.62 : 1 + asym*0.42) * latK;
+
+  // ---- the rachis: Feaffer's quadratic, whose y is simply −tL ----
+  const shift = asym*vW*0.22;
+  function fr(t){
+    let tx = 2*curv*(1-2*t), ty = -L; const m = Math.hypot(tx,ty); tx/=m; ty/=m;
+    const nx = -ty, ny = tx;
+    return { x: 2*t*(1-t)*curv + nx*shift, y: -t*L + ny*shift, tx, ty, nx, ny };
+  }
+  const at = (f, side, s, w) => ({ x: f.x + f.nx*side*s*w, y: f.y + f.ny*side*s*w });
+  const barbAng = t => ang + (PI/2 - ang)*0.55*sstep(0.72, 1, t);   // the comb sweeps forward over the tip
+  function barbDir(f, side, t){
+    const a = barbAng(t), c = Math.cos(a), s = Math.sin(a);
+    return { x: f.nx*side*c + f.tx*s, y: f.ny*side*c + f.ty*s, c };
+  }
+  // how far a stroke can run from p along d before it leaves the vane: over the
+  // crown the barbs point nearly up the shaft and the dome is right above them,
+  // so the room is measured along the stroke and not guessed across the vane
+  function reach(p, d, most){
+    const step = Math.max(1, most/10);
+    for(let r = step; r <= most; r += step){
+      const qx = p.x + d.x*r, qy = p.y + d.y*r, t = -qy/L;
+      if(t >= tEnd) return r - step;
+      const f = fr(clamp(t, 0, 1)), across = (qx - f.x)*f.nx + (qy - f.y)*f.ny;
+      if(Math.abs(across) > hw(t, across < 0 ? -1 : 1)*1.04) return r - step;
+    }
+    return most;
+  }
+  const litSide = (f, side) => f.nx*side*Lv.x + f.ny*side*Lv.y;      // −1 turned away .. 1 facing it
+
+  // ---- the pigments ----
+  const pig1 = mul(hexToRgb(g.pig1 || '#8a7a60'), tone);
+  const pig2 = mul(hexToRgb(g.pig2 || '#3a3020'), tone);
+  const brt  = mul(hexToRgb(g.bright || '#3a3a3a'), tone);
+  const cover = (+g.brightcover || 0)/100;
+  const nBars = +g.bars || 0, barBias = (+g.barside || 0)/100, barEdge = (+g.baredge || 0)/100;
+  const tipBand = (+g.tipband || 0)/100, margin = (+g.margin || 0)/100, marble = (+g.marble || 0)/100;
+  const speck = (+g.speck || 0)/100, speckSize = (+g.specksize || 0)/100;
+  const eyeSize = (+g.eye || 0)/100, eyeT = (+g.eyepos || 70)/100, eyeSide = (+g.eyeside || 0)/100;
+  const iridOn = !!g.irid, iridPos = (+g.iridpos || 60)/100, iridSpread = (+g.iridspread || 50)/100, iridStr = (+g.iridstr || 40)/100;
+  const icol1 = iridOn ? mul(hexToRgb(g.iridcol), tone) : null, icol2 = iridOn ? mul(hexToRgb(g.iridcol2), tone) : null;
+  const ecol1 = mul(hexToRgb(g.eyecol || '#1d3f8f'), tone), ecol2 = mul(hexToRgb(g.eyecol2 || '#8a6a2f'), tone);
+  const barWeb = rnd() < 0.5 ? 1 : -1, ph = rnd()*10, ph2 = rnd()*10;
+  const paleEdge = lift(mix(pig1, grey(pig1), 0.3), 0.55);
+
+  // the eye, in Feaffer's golden proportions: rings at 1/φ² and 1/φ, axes in φ
+  const PHI = 1.6180339887;
+  const eyeR = eyeSize * vW * latK;
+  function eyeAt(t, side, s){
+    if(eyeR <= 0) return -1;
+    const f = fr(eyeT), w = hw(eyeT, side);
+    const across = side*s*w - eyeSide*vW*latK*0.9;
+    const along = (t - eyeT)*L;
+    return Math.hypot(across/eyeR, along/(eyeR*PHI));
+  }
+
+  /* The colour a stroke picks up where it lands: a field in the rachis frame,
+     exactly as Feaffer has it — bars level across the vane however the comb
+     leans, the bright riding INSIDE a mark (its core, the dark at its rim). */
+  function colourAt(t, side, s){
+    let c = pig1, layer = 0, depth = 0, kind = 0;
+    const take = (d, k) => { if(d > depth){ depth = d; kind = k; } };
+    if(nBars > 0){
+      const t0 = Math.max(downFrac*0.8, 0.08);
+      if(t > t0 && t < 0.97){
+        const strength = barBias > 0 && side !== barWeb ? 1 - barBias : 1;
+        let u = (t - t0)/(1 - t0)*nBars + 0.25*s;
+        u += marble*(0.5*Math.sin(s*5.3 + t*17 + ph) + 0.3*Math.sin(s*11 - t*29 + ph2));
+        u += barEdge*0.22*(rnd() - 0.5);
+        const f = u - Math.floor(u), duty = 0.44*strength;
+        if(f < duty) take(1 - Math.abs(f/duty*2 - 1), 1);
+      }
+    }
+    if(tipBand > 0){
+      const tb0 = 1 - tipBand*0.95;
+      if(t > tb0) take(clamp((t - tb0)/(tipBand*0.4), 0, 1), 1);
+    }
+    if(margin !== 0){
+      const m = Math.abs(margin)*0.5;
+      if(s > 1 - m || t > 1 - m*0.35) take(clamp(Math.max((s - (1-m))/m, (t-(1-m*0.35))/(m*0.35)), 0, 1)*0.9 + 0.1, margin < 0 ? 3 : 1);
+    }
+    if(kind === 1){ c = cover > 0 && depth > 1 - cover ? brt : pig2; layer = 1; }
+    else if(kind === 3){ c = paleEdge; layer = 1; }
+    const e = eyeAt(t, side, s);
+    if(e >= 0 && e < 1.15){
+      const ring = e < 1/(PHI*PHI) ? ecol1 : e < 1/PHI ? ecol2 : e < 1 ? (icol1 || mix(ecol1, pig1, 0.4)) : mix(pig2, pig1, 0.5);
+      c = ring; layer = 1;
+    }
+    if(iridOn){
+      const wI = iridStr*Math.exp(-Math.pow((t - iridPos)/(0.12 + iridSpread*0.4), 2));
+      if(wI > 0.02) c = mix(c, mix(icol1, icol2, s), clamp(wI*1.5, 0, 0.85));
+    }
+    return { c, layer };
+  }
+
+  const B = Board();
+  const tv0 = Math.max(from, downFrac*0.85, 0.02);
+
+  // ---- the envelope, as one closed mass (the under-painting) ----
+  function outline(inset, t0){
+    const N = 3 + I(13*det), pts = [];
+    for(let i=0;i<=N;i++){ const t = lerp(t0, tEnd, i/N), f = fr(t), p = at(f, 1, inset, hw(t,1)); pts.push(p); }
+    for(let i=N;i>=0;i--){ const t = lerp(t0, tEnd, i/N), f = fr(t), p = at(f, -1, inset, hw(t,-1)); pts.push(p); }
+    // smoothed through the midpoints, so the edge is a curve and not a polygon
+    let d = 'M' + pt((pts[0].x+pts[1].x)/2, (pts[0].y+pts[1].y)/2);
+    for(let i=1;i<pts.length;i++){ const a = pts[i], b = pts[(i+1)%pts.length];
+      d += 'Q' + cat(pt(a.x,a.y), pt((a.x+b.x)/2, (a.y+b.y)/2)); }
+    return d + 'Z';
+  }
+  let out = '';
+  if(o.shadow){
+    out += `<path fill="#140d06" opacity=".26" transform="translate(${I(o.shadow.x/GRAIN)} ${I(o.shadow.y/GRAIN)})" d="${outline(1.02, tv0)}"/>`;
+  }
+
+  // ---- the down: soft dry-brush wisps, behind the vane ----
+  if(from < downFrac && det > 0.15){
+    const dcol = lift(mix(pig1, grey(pig1), 0.45), 0.18);
+    // first a breath of colour, blurred, for the cloud the wisps stand in
+    if(det > 0.5){
+      const f0 = fr(downFrac*0.45), r0 = vW*0.75;
+      out += `<path fill="${hx(dcol)}" opacity=".22" filter="url(#haze)" d="${blob(f0.x, f0.y, f0.tx, f0.ty, L*downFrac*0.5, r0*0.5)}"/>`;
+    }
+    const n = I((14 + 90*det) * Math.min(1, downFrac*2.2));
+    const sw = Math.max(1.1, L*0.0042);
+    for(let i=0;i<n;i++){
+      const t = lerp(from, downFrac, Math.sqrt(rnd()));
+      const side = rnd() < 0.5 ? -1 : 1, f = fr(t);
+      const reach = vW*0.82*Math.pow(Math.sin(PI*clamp(t/downFrac,0,1)), 0.45)*(0.5 + 0.65*rnd()) + vW*0.12;
+      const a = ang*0.75 + (rnd()-0.5)*1.0, c = Math.cos(a), s = Math.sin(a);
+      const dx = f.nx*side*c + f.tx*s, dy = f.ny*side*c + f.ty*s;
+      const curl = (rnd()-0.5)*reach*0.9;
+      const ex = f.x + dx*reach, ey = f.y + dy*reach;
+      const mx = f.x + dx*reach*0.5 - dy*curl, my = f.y + dy*reach*0.5 + dx*curl;
+      const col = rnd() < 0.4 ? lift(dcol, 0.3) : rnd() < 0.5 ? dcol : mul(dcol, 0.8);
+      B.line(0, col, 'M'+pt(f.x,f.y)+'Q'+cat(pt(mx,my), pt(ex,ey)), I(sw*(0.8+rnd()*1.4)*2)/2, 0.38);
+    }
+    // the afterfeather: a second, smaller cloud off the underside of the base
+    if((+g.after || 0) > 0 && from === 0){
+      const n2 = I(n*0.6*(+g.after)/100);
+      for(let i=0;i<n2;i++){
+        const a = -PI/2 + (rnd()-0.5)*1.4, r = L*downFrac*(0.3 + 0.6*rnd())*(+g.after)/100;
+        const ex = Math.cos(a)*r*0.6 + (rnd()-0.5)*vW*0.6, ey = Math.sin(a)*r;
+        B.line(0, dcol, 'M0 0Q'+cat(pt(ex*0.4 + (rnd()-0.5)*20, ey*0.5), pt(ex,ey)), I(sw*10)/10, 0.5);
+      }
+    }
+  }
+  const downInk = B.out();
+  if(downInk) out += det > 0.3 ? `<g filter="url(#fuzz)">${downInk}</g>` : downInk;
+  const V = Board();
+
+  // the under-mass, dark: what shows between the strokes is shadow between barbs
+  V.fill(0, sink(mix(pig1, pig2, 0.12), det < 0.4 ? 0.12 : 0.2), outline(0.9, tv0));
+
+  // ---- the strokes, dragged along the barbs ----
+  // Long and thin, each one the length of a good part of its barb, so the
+  // vane is read as barbs and not as tiles; laid two to a barb on a big
+  // feather, one on a small, and the outer one overshooting the margin a
+  // little, which is where a real vane's edge is soft.
+  // rows are spent on the part that SHOWS: a body feather's hidden root earns none
+  const R = Math.max(3, I((5 + 44*det*det)*(tEnd - tv0) + 1));
+  const C = det > 0.55 ? (nBars > 3 || marble > 0 || eyeR > 0 ? 3 : 2) : det > 0.25 && nBars > 3 ? 2 : 1;
+  const span = tEnd - tv0;
+  const dt = span / R;
+  for(let i=0;i<R;i++){
+    for(const side of [-1, 1]){
+      for(let j=0;j<C;j++){
+        const t = clamp(tv0 + (i + 0.5 + (rnd()-0.5)*0.8)*dt, tv0, tEnd - 0.004);
+        const f = fr(t), w = hw(t, side);
+        if(w < 0.5) continue;
+        const d = barbDir(f, side, t);
+        const s0 = j/C - (j ? 0.06 : 0), s1 = (j+1)/C + (j === C-1 ? (det < 0.4 ? -0.04 : 0) : 0.08);
+        const sm = (s0 + s1)/2 + (rnd()-0.5)*0.08;
+        const p = at(f, side, sm, w);
+        let len = Math.max((s1 - s0)*w/Math.max(0.3, d.c)*(1.05 + rnd()*0.3), L*0.012);
+        // over the crown the barbs swing tipward and a stroke laid along one runs
+        // straight out through the dome: the outermost is stopped at the edge
+        len = Math.min(len, Math.max(L*0.01, 2*reach(p, d, len/2)*(t > 0.7 ? 1 : 1.12)));
+        const th = Math.max(dt*L*d.c*0.95, L*0.004);
+        const { c, layer } = colourAt(t + (sm*w*Math.tan(barbAng(t)))/L*0.5, side, sm);
+        const light = 1 + camber*0.3*litSide(f, side)*Math.sin(PI*clamp(sm*0.95, 0, 1))
+                        - 0.1*Math.pow(1 - sm, 3)
+                        + (rnd() - 0.5)*(0.04 + 0.08*det);
+        const q = det < 0.12 ? 5 : det < 0.4 ? 12 : 30, k = Math.round(light*q)/q;
+        V.fill(1 + layer, k >= 1 ? lift(c, (k-1)*1.4) : mul(c, k), dab(p.x, p.y, d.x, d.y, len, th, rnd), layer || det < 0.2 ? 1 : 0.94);
+      }
+    }
+  }
+  // the very tip, closed by a last stroke along the shaft
+  if(det > 0.15){ const f = fr(tEnd - 0.03), c = colourAt(tEnd - 0.03, 1, 0.2).c;
+    V.fill(2, c, dab(f.x, f.y, f.tx, f.ty, L*0.035, Math.max(hw(tEnd-0.04,1), 2)*0.25, rnd)); }
+  // the margin, drawn round once with a loaded brush so the vane closes
+  if(det > 0.3) for(const side of [-1, 1]){
+    const N = 6 + I(12*det), pts = [];
+    for(let i=0;i<=N;i++){ const t = lerp(tv0 + 0.02, tEnd - 0.01, i/N), f = fr(t); pts.push(at(f, side, 0.96, hw(t, side))); }
+    let d = 'M' + pt(pts[0].x, pts[0].y);
+    for(let i=1;i<pts.length-1;i++){ const a = pts[i], b = pts[i+1]; d += 'Q' + cat(pt(a.x,a.y), pt((a.x+b.x)/2, (a.y+b.y)/2)); }
+    const { c } = colourAt(0.6, side, 0.97), lit = litSide(fr(0.6), side);
+    V.line(4, lit > 0 ? lift(c, 0.12) : mul(c, 0.86), d, I(Math.max(1.5, L*0.011)*2)/2, 0.7);
+  }
+
+  // ---- sgraffito: the barbs scratched into the wet paint with the brush's other end ----
+  if(det > 0.35){
+    const n = I(det*R*1.4);
+    for(let i=0;i<n;i++){
+      const t = lerp(tv0, tEnd - 0.14, rnd()), side = rnd() < 0.5 ? -1 : 1;
+      const f = fr(t), w = hw(t, side), d = barbDir(f, side, t);
+      const s0 = rnd()*0.4, run = Math.min(w*1.05, w/Math.max(0.3, d.c)*(0.5 + rnd()*0.4));
+      const p = at(f, side, s0, w);
+      const lit = litSide(f, side) > 0;
+      const { c } = colourAt(t, side, 0.6);
+      V.line(5, lit ? lift(c, 0.28) : sink(c, 0.4), 'M'+pt(p.x,p.y)+'l'+pt(d.x*run, d.y*run), I(Math.max(0.8, L*0.0028)*10)/10, 0.5);
+    }
+  }
+
+  // ---- the specks: touches of the brush tip ----
+  if(speck > 0){
+    const n = I(speck*(6 + 46*det));
+    for(let i=0;i<n;i++){
+      const t = lerp(Math.max(tv0, 0.15), 0.94, rnd()), side = rnd()<0.5 ? -1 : 1, s = 0.12 + rnd()*0.8;
+      const f = fr(t), w = hw(t, side); if(w < 1) continue;
+      const p = at(f, side, s, w), d = barbDir(f, side, t);
+      const r = vW*(0.025 + 0.085*speckSize)*(0.7 + rnd()*0.6);
+      V.fill(6, cover > rnd() ? brt : pig2, blob(p.x, p.y, d.x, d.y, r*1.3, r*0.8));
+    }
+  }
+
+  // ---- the ocellus, gone over once more so its heart sits crisp ----
+  if(eyeR > 0 && det > 0.2){
+    const f = fr(eyeT);
+    const cx = f.x - f.nx*eyeSide*vW*latK*0.9, cy = f.y - f.ny*eyeSide*vW*latK*0.9;
+    const ell = (k) => blob(cx, cy, f.tx, f.ty, eyeR*PHI*k, eyeR*k*0.5);
+    V.fill(7, ecol2, ell(1/PHI*0.98), 0.85);
+    V.fill(7, ecol1, ell(1/(PHI*PHI)));
+    V.fill(8, lift(ecol1, 0.5), blob(cx - f.nx*eyeR*0.12, cy - f.ty*eyeR*0.25, f.tx, f.ty, eyeR*0.16, eyeR*0.05), 0.7);
+  }
+
+  // ---- the quill (too fine to see on the smallest, so not drawn there) ----
+  if(det > 0.12 || from === 0){ const N = det < 0.2 ? 3 : 8, t1 = tEnd*0.92;
+    const rcol = luma(pig1) > 150 ? sink(mix(pig1, pig2, 0.25), 0.15) : lift(pig1, 0.38);
+    const rw = t => vW*(0.034*(1 - t) + 0.006);
+    const L1 = [], R1 = [];
+    for(let i=0;i<=N;i++){ const t = lerp(Math.max(0, from), t1, i/N), f = fr(t), w = rw(t);
+      L1.push(pt(f.x - f.nx*w, f.y - f.ny*w)); R1.unshift(pt(f.x + f.nx*w, f.y + f.ny*w)); }
+    V.fill(9, rcol, 'M' + L1.join('L') + 'L' + R1.join('L') + 'Z');
+    if(det > 0.3){
+      const hl = []; const sgn = litSide(fr(0.5), 1) > 0 ? 1 : -1;
+      for(let i=0;i<=N;i++){ const t = lerp(Math.max(0, from), t1*0.85, i/N), f = fr(t), w = rw(t)*0.5*sgn;
+        hl.push(pt(f.x + f.nx*w, f.y + f.ny*w)); }
+      V.line(10, lift(rcol, 0.55), 'M' + hl.join('L'), I(Math.max(0.8, vW*0.012)*10)/10, 0.7);
+    }
+    if(from === 0){
+      // the calamus: horn, translucent, the umbilicus a dark point at its foot
+      const cw = rw(0)*1.15, cl = L*0.075;
+      V.fill(9, mix({r:214,g:200,b:168}, pig1, 0.15), `M${pt(-cw,0)}Q${cat(pt(-cw*1.2, cl*0.6), pt(0,cl))}Q${cat(pt(cw*1.2, cl*0.6), pt(cw,0))}Z`, 0.88);
+      V.line(10, LEAD, `M${pt(-cw*0.35, cl*0.1)}L${pt(-cw*0.3, cl*0.75)}`, I(Math.max(0.8, cw*0.35)*10)/10, 0.55);
+    }
+  }
+
+  // ---- the catch of light: a few loaded touches along the lit margin ----
+  if(det > 0.12){
+    const n = 1 + I(det*7);
+    for(let i=0;i<n;i++){
+      const t = lerp(Math.max(tv0, 0.3), Math.min(0.78, tEnd - 0.1), rnd());
+      const f = fr(t), side = litSide(f, 1) > 0 ? 1 : -1, w = hw(t, side);
+      if(w < 2) continue;
+      const d = barbDir(f, side, t), p = at(f, side, 0.82 + rnd()*0.12, w);
+      const { c } = colourAt(t, side, 0.9);
+      V.fill(11, lift(c, 0.42), dab(p.x, p.y, d.x, d.y, w*0.38, Math.max(L*0.004, dt*L*0.25), rnd), 0.8);
+    }
+    if(iridOn){
+      const f = fr(iridPos), side = litSide(f, 1) > 0 ? 1 : -1, w = hw(iridPos, side), d = barbDir(f, side, iridPos);
+      const p = at(f, side, 0.5, w);
+      V.fill(11, lift(icol1, 0.5), dab(p.x, p.y, d.x, d.y, w*0.7, Math.max(2, w*0.06), rnd), 0.6);
+    }
+  }
+  return out + V.out();
+}
+
+/* ============================================================================
+   THE OIL — one filter over the whole picture
+   ----------------------------------------------------------------------------
+   A painted surface is a height field: lights are laid on thick and darks
+   thin, and every stroke leaves the ridges of its bristles. So the picture's
+   own brightness is read as the thickness of the paint, a fine streaked noise
+   is added for the bristles, and that relief is lit from the upper left —
+   the same window the painting is lit from. A small warp first, so no edge is
+   ever quite the edge a computer drew. All of it lives in <defs> once; the
+   feathers carry none of it.
+   ============================================================================ */
+function oilDefs(W, H){
+  const reg = `x="0" y="0" width="${W}" height="${H}" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB"`;
+  return `
+<filter id="oil" ${reg}>
+  <feTurbulence type="fractalNoise" baseFrequency="0.018" numOctaves="2" seed="7" result="warpN"/>
+  <feDisplacementMap in="SourceGraphic" in2="warpN" scale="3" xChannelSelector="R" yChannelSelector="G" result="warped"/>
+  <feGaussianBlur in="warped" stdDeviation=".45" result="paint"/>
+  <feGaussianBlur in="warped" stdDeviation="1.6" result="body"/>
+  <feTurbulence type="fractalNoise" baseFrequency="0.85 0.3" numOctaves="1" seed="3" result="bristle"/>
+  <feColorMatrix in="body" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  .3 .55 .15 0 0" result="thick"/>
+  <feComposite in="bristle" in2="thick" operator="arithmetic" k1="0" k2=".2" k3=".8" k4="0" result="height"/>
+  <feDiffuseLighting in="height" surfaceScale="2.2" diffuseConstant="1.2" lighting-color="#fff6e6" result="lit">
+    <feDistantLight azimuth="225" elevation="55"/>
+  </feDiffuseLighting>
+  <feComposite in="paint" in2="lit" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="shaded"/>
+  <feSpecularLighting in="height" surfaceScale="2.2" specularConstant=".45" specularExponent="20" lighting-color="#fff4dc" result="gloss">
+    <feDistantLight azimuth="225" elevation="55"/>
+  </feSpecularLighting>
+  <feComposite in="gloss" in2="paint" operator="in" result="gloss2"/>
+  <feComposite in="shaded" in2="gloss2" operator="arithmetic" k1="0" k2="1" k3=".3" k4="0"/>
+</filter>
+<filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="9"/></filter>
+<filter id="fuzz" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation=".9"/></filter>
+<filter id="haze" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="2.2"/></filter>
+<pattern id="weave" width="3" height="3" patternUnits="userSpaceOnUse">
+  <path d="M0 .5H3M.5 0V3" stroke="#000" stroke-width=".6" opacity=".5"/>
+</pattern>
+<radialGradient id="vignette" cx="50%" cy="46%" r="72%">
+  <stop offset=".55" stop-color="#000" stop-opacity="0"/>
+  <stop offset="1" stop-color="#0b0702" stop-opacity=".72"/>
+</radialGradient>`;
+}
+function varnish(W, H){
+  return `<rect width="${W}" height="${H}" fill="#8a5a1a" opacity=".1" style="mix-blend-mode:multiply"/>`
+       + `<rect width="${W}" height="${H}" fill="url(#vignette)"/>`
+       + `<rect width="${W}" height="${H}" fill="url(#weave)" opacity=".07"/>`;
+}
+
+/* ============================================================================
+   ONE FEATHER — the grid reference's own, painted where Feaffer engraves it
+   ============================================================================ */
+function paintOneFeather(ref, oil){
+  const g = genesFrom(ref);
+  const W = 400, H = 640;
+  const body = paintFeather(g, { detail: 1, seed: g.drawSeed, light: {x:-0.6, y:-0.8} });
+  const ground = `<rect width="${W}" height="${H}" fill="url(#umber)"/>`;
+  const defs = `<defs>${oilDefs(W,H)}<radialGradient id="umber" cx="42%" cy="38%" r="75%">
+      <stop offset="0" stop-color="#5a4a32"/><stop offset=".55" stop-color="#2f2518"/><stop offset="1" stop-color="#16110a"/></radialGradient></defs>`;
+  const svg = defs + `<g${oil ? ' filter="url(#oil)"' : ''}>${ground}<g transform="translate(200 598)">${body}</g></g>` + (oil ? varnish(W,H) : '');
+  return { svg, W, H, g, bytes: body.length };
+}
+
+/* ============================================================================
+   THE BIRD — every feather put back where it grew
+   ----------------------------------------------------------------------------
+   A bird is not covered in feathers the way a cushion is covered in cloth.
+   They grow in TRACTS — the pterylae — with bare skin between, and each
+   tract has its own kind: the long stiff primaries off the hand, the
+   secondaries off the forearm, rows of coverts tiled over their roots, the
+   scapulars off the shoulder, a lattice of small contour feathers over the
+   body, smaller still up the neck, and the head's velvet of tiny ones. Every
+   feather points the way the air goes past it, and every one is overlapped
+   by the one in front: so they are laid down tail first and head last, each
+   new one tucking its root under the tips of the last. A body feather shows
+   only its tip; the rest of it is somebody else's business, and nobody
+   paints it.
+
+   The tract is the same idea Feaffer already holds — "a feather has a place
+   it grew" — read the other way round: there the place sets the feather's
+   shape; here the shape is sent back to its place.
+   ============================================================================ */
+
+const COAT_KEYS = ['pig1','pig2','bright','brightcover','bars','barside','baredge','tipband','speck','specksize',
+                   'margin','marble','irid','iridcol','iridcol2','iridpos','iridspread','iridstr'];
+function coatOf(g){ const c = {}; for(const k of COAT_KEYS) c[k] = g[k]; c.eye = 0; return c; }
+const hsl = (h,s,l) => hslToHex(((h%360)+360)%360, clamp(s,0,100), clamp(l,0,100));
+const tint = (hex, dh, ds, dl) => { const c = hexToHsl(hex); return hsl(c.h+dh, c.s+ds, c.l+dl); };
+const plain = c => Object.assign({}, c, {bars:0, tipband:0, speck:0, margin:0, marble:0, brightcover:0, irid:false});
+
+// the shape half of the genes, per tract, in Feaffer's own units
+const FORM = {
+  contour  : {len:460, width:138, asym:0,  camber:40, angle:56, apexType:0, apex:28, down:30, curve:0},
+  head     : {len:430, width:150, asym:0,  camber:35, angle:58, apexType:0, apex:25, down:30, curve:0},
+  covert   : {len:450, width:88,  asym:4,  camber:64, angle:46, apexType:0, apex:55, down:22, curve:0},
+  primary  : {len:590, width:48,  asym:72, camber:55, angle:33, apexType:0, apex:40, down:10, curve:0},
+  secondary: {len:550, width:64,  asym:28, camber:58, angle:40, apexType:2, apex:45, down:12, curve:0},
+  tertial  : {len:540, width:82,  asym:6,  camber:62, angle:44, apexType:0, apex:50, down:16, curve:0},
+  tail     : {len:590, width:70,  asym:6,  camber:46, angle:40, apexType:0, apex:50, down:12, curve:0},
+  plume    : {len:600, width:26,  asym:0,  camber:20, angle:28, apexType:1, apex:85, down:55, curve:0},
+  tuft     : {len:440, width:84,  asym:0,  camber:30, angle:56, apexType:0, apex:40, down:70, curve:0}
+};
+
+/* ---- the bird's plumage: Feaffer's coats, dealt to regions that agree ----
+   Each region could simply conjure its own feather, but a bird made of six
+   unrelated finds is a patchwork, not a bird. So the mantle is conjured
+   (the moor's own coat logic, Alison's Colour Book and all), and the rest
+   are mostly DERIVED from it — a paler breast, a darker hand, a hood, a
+   fringe on the coverts — with a conjure of their own only now and then. */
+function plumageFor(ref, r){
+  const coin = p => r() < p;
+  const back = coatOf(genesFrom(ref + ' · mantle'));
+  const bh = hexToHsl(back.pig1), dh = hexToHsl(back.pig2);
+  // a body feather is small: tame the busiest patterns so they read as a bird and not as static
+  back.bars = Math.min(back.bars, 4); back.speck = Math.min(back.speck, 40);
+
+  let breast, breastKind;
+  const u = r();
+  if(u < 0.42){ breastKind = 'pale';
+    breast = Object.assign(plain(back), { pig1: hsl(bh.h + (r()-0.5)*16, bh.s*0.55, 74 + r()*16), pig2: back.pig2, bright: back.bright });
+    const v = r();
+    if(v < 0.32) Object.assign(breast, { speck: 25 + r()*40, specksize: 15 + r()*45 });
+    else if(v < 0.52) Object.assign(breast, { bars: 2 + I(r()*3), baredge: 30 + r()*40 });
+    else if(v < 0.7) Object.assign(breast, { tipband: 8 + r()*10 });
+  } else if(u < 0.64){ breastKind = 'own';
+    breast = coatOf(genesFrom(ref + ' · breast')); breast.bars = Math.min(breast.bars, 3); breast.speck = Math.min(breast.speck, 50);
+  } else if(u < 0.82){ breastKind = 'warm';
+    breast = Object.assign(plain(back), { pig1: hsl(12 + r()*22, 40 + r()*22, 30 + r()*16), pig2: hsl(10 + r()*20, 40, 14 + r()*8) });
+    if(coin(0.35)) Object.assign(breast, { bars: 2 + I(r()*2), baredge: 40 });
+  } else { breastKind = 'self'; breast = Object.assign({}, back); }
+
+  let head, headKind;
+  const w = r();
+  if(w < 0.42){ headKind = 'self'; head = plain(back); head.speck = back.speck*0.5; }
+  else if(w < 0.74){ headKind = 'hood';
+    const pool = BRIGHTS.filter(b => !b.rare), b = pool[Math.floor(r()*pool.length)];
+    const dark = coin(0.45);
+    head = plain(back);
+    head.pig1 = dark ? hsl(b.hsl[0], b.hsl[1]*0.5, 9 + r()*8) : hsl(b.hsl[0] + (r()-0.5)*14, b.hsl[1], b.hsl[2] + 4 + r()*8);
+    head.pig2 = tint(head.pig1, 0, 0, -8);
+    if(coin(0.5)){ head.irid = true; head.iridcol = tint(head.pig1, -20, 25, 22); head.iridcol2 = tint(head.pig1, 30, 20, 12);
+      head.iridpos = 70; head.iridspread = 60; head.iridstr = 55; }
+  } else if(w < 0.88){ headKind = 'pale';
+    head = plain(breast); head.pig1 = hsl(bh.h, bh.s*0.3, 80 + r()*10);
+  } else { headKind = 'breast'; head = plain(breast); }
+
+  const coverts = Object.assign({}, back);
+  if(coin(0.6)) coverts.margin = -(14 + r()*22);            // the pale fringe that scallops a wing
+  if(coin(0.25)) coverts.margin = 12 + r()*16;              // or a dark one
+  const greater = Object.assign({}, coverts);
+  const wingBar = coin(0.5) ? (coin(0.55) ? 'pale' : 'bright') : null;
+  if(wingBar){ Object.assign(greater, { bars:0, marble:0, tipband: 12 + r()*12, brightcover: 0,
+    pig2: wingBar === 'pale' ? hsl(bh.h, 8, 88) : back.bright !== '#7a7468' ? back.bright : hsl(212,47,30) }); }
+
+  // the hand: darker than the mantle, now and then pale with black tips
+  let primaries;
+  if(coin(0.12)){ primaries = plain(back); primaries.pig1 = hsl(bh.h, 6, 86); primaries.pig2 = hsl(dh.h, 10, 10); primaries.tipband = 26 + r()*12; }
+  else { primaries = plain(back);
+    primaries.pig1 = dh.l > 12 ? tint(back.pig2, 0, -4, 3) : tint(back.pig1, 0, -6, -18);
+    primaries.pig2 = tint(primaries.pig1, 0, 0, -10);
+    if(coin(0.35)) primaries.margin = -(10 + r()*14);
+    if(coin(0.18)){ primaries.bars = 5 + I(r()*4); primaries.pig2 = tint(primaries.pig1, 0, 0, 16); primaries.baredge = 30; }
+  }
+  // the secondaries: a speculum now and then, the duck's jewel on the trailing edge
+  let secondaries = Object.assign({}, primaries), speculum = false;
+  if(coin(0.33)){ speculum = true;
+    const pool = BRIGHTS.filter(b => !b.rare && (b.hsl[0] > 90 && b.hsl[0] < 260)), b = pool[Math.floor(r()*pool.length)];
+    secondaries = plain(back);
+    Object.assign(secondaries, { pig1: hsl(b.hsl[0], b.hsl[1] + 10, b.hsl[2] + 8), pig2: hsl(bh.h, 8, 90), tipband: 10 + r()*6,
+      irid: true, iridcol: hsl(b.hsl[0] - 15, 60, 45), iridcol2: hsl(b.hsl[0] + 35, 50, 35), iridpos: 55, iridspread: 70, iridstr: 60 });
+  }
+  const tertials = coin(0.5) ? Object.assign({}, coverts) : Object.assign({}, primaries, { margin: -(12 + r()*16) });
+  let tail;
+  const tv = r();
+  if(tv < 0.38){ tail = plain(back); tail.pig1 = tint(back.pig1, 0, 0, -6); tail.pig2 = coin(0.5) ? hsl(bh.h, 8, 86) : back.pig2; tail.tipband = 10 + r()*18; }
+  else if(tv < 0.68){ tail = coatOf(genesFrom(ref + ' · tail')); }
+  else { tail = Object.assign({}, back, { bars: 4 + I(r()*5), baredge: 20 + r()*30 }); }
+
+  return { back, breast, head, coverts, greater, primaries, secondaries, tertials, tail,
+           kinds: { breastKind, headKind, wingBar, speculum } };
+}
+
+/* ---- small vector kit ---- */
+const V2 = (x,y) => ({x,y});
+const add = (a,b) => V2(a.x+b.x, a.y+b.y);
+const sc  = (a,k) => V2(a.x*k, a.y*k);
+const nrm = a => { const m = Math.hypot(a.x,a.y) || 1; return V2(a.x/m, a.y/m); };
+const toward = (a, b, ang) => nrm(add(sc(a, Math.cos(ang)), sc(b, Math.sin(ang))));   // turn a toward b
+const L2 = (a,b,t) => V2(lerp(a.x,b.x,t), lerp(a.y,b.y,t));
+const rot = (v, a) => V2(v.x*Math.cos(a) - v.y*Math.sin(a), v.x*Math.sin(a) + v.y*Math.cos(a));
+
+/* ---- the frame: a wader and a goose are the same animal with different dials ---- */
+function birdFrom(ref){
+  const r = mulberry(hashStr('bird · ' + ref)());
+  const bell = () => (r()+r()+r())/3, span = (a,b) => a + bell()*(b-a), coin = p => r() < p;
+  const pick = (items, ws) => { let x = r()*ws.reduce((a,b)=>a+b, 0); for(let i=0;i<items.length;i++){ x -= ws[i]; if(x <= 0) return items[i]; } return items[items.length-1]; };
+  const tall = Math.pow(r(), 1.9);        // 0 a duck on the cobbles .. 1 a crane; the cobbles are commoner
+  const B = { ref, tall, r };
+  B.BL = 300;
+  B.bodyH = 300*span(0.5, 0.64)*(1 - tall*0.12);
+  B.tilt = (span(-4, 12) + tall*12)*PI/180;
+  B.legLen = 300*(0.1 + tall*0.78)*span(0.85, 1.15);
+  B.neckLen = 300*(0.03 + tall*0.55 + r()*r()*0.3);
+  B.neckLean = span(-0.05, 0.42);
+  B.neckS = tall*span(0.05, 0.3);
+  B.headR = 300*span(0.085, 0.115)*(1 - tall*0.12);
+  B.beak = pick(['dagger','flat','hook','cone'], tall > 0.55 ? [6,1,1,1] : [1.5,3,1.5,2]);
+  B.beakLen = B.headR*{dagger:span(2.2,3.6), flat:span(1.5,2.0), hook:span(1.0,1.4), cone:span(0.9,1.3)}[B.beak];
+  B.beakTilt = span(-0.08, 0.32);
+  B.longTail = coin(0.13);
+  B.tailLen = 300*(B.longTail ? span(0.95,1.5) : span(0.3,0.55));
+  B.tailCock = span(-0.15, 0.32);
+  B.tailWedge = coin(0.4);
+  B.wingLen = 300*span(0.8, 1.0);
+  B.wingDroop = span(0.04, 0.2);
+  B.tucked = coin(0.65);
+  B.crest = coin(0.24) ? pick(['plume','crown','tuft'], [1,1,1.3]) : null;
+  B.facing = coin(0.68) ? -1 : 1;
+  B.web = B.beak === 'flat' || (B.beak !== 'dagger' && coin(0.22));
+  B.beakCol = pick(['#c8742c','#d9b44a','#2a2622','#b9a98a','#b24a3a','#7f8c86','#d8a69a'], [2,1.5,2.5,2,1,1,1]);
+  B.legCol  = pick(['#c8682a','#d9a03a','#8a8a80','#2c2824','#c98d84','#6f7a4a'], [2.5,1,2,1.5,1,1]);
+  B.iris    = pick(['#3a2414','#a3241b','#d6b232','#c46a1c','#e8dcc0','#24303a'], [4,1.2,1.2,1,0.6,1]);
+  B.eyeRing = coin(0.3) ? pick(['#e8dcc0','#c03a2a','#d9b44a','#7aa0c0'], [2,1,1,0.6]) : null;
+  B.face    = coin(0.16) ? pick(['#b8322a','#3f6fa0','#d9b44a','#e0d8c8'], [2,1,1,1]) : null;
+  B.wattle  = B.face === '#b8322a' && coin(0.6);
+  B.split   = span(-0.25, 0.35);
+  B.hoodLen = span(0.15, 1.0);
+  B.collar  = coin(0.22);
+  B.plumage = plumageFor(ref, r);
+  return B;
+}
+
+/* ---- the body, the neck, the head: shapes to lay a lattice over ---- */
+function birdShape(B){
+  const a = B.BL/2, bodyH = B.bodyH, t = B.tilt;
+  const fwd = V2(-Math.cos(t), -Math.sin(t)), up = V2(Math.sin(t), -Math.cos(t)), back = sc(fwd, -1), down = sc(up, -1);
+  const P = (U, Vv) => add(sc(fwd, U), sc(up, Vv));
+  const topH = U => { const x = clamp(U/a, -0.999, 0.999); return bodyH*0.44*Math.pow(1-x*x, x < 0 ? 0.62 : 0.5)*(1 + 0.08*x); };
+  const botH = U => { const x = clamp(U/a, -0.999, 0.999); return bodyH*0.56*Math.pow(1-x*x, x < 0 ? 0.72 : 0.5)*(1 + 0.16*x); };
+  // the neck: a cubic from the head down into the top of the breast
+  const N0 = P(a*0.55, topH(a*0.55)*0.1);
+  const ndir = V2(-Math.sin(B.neckLean), -Math.cos(B.neckLean));
+  const H = add(N0, sc(ndir, B.neckLen + B.headR*0.7));
+  const c2 = add(add(H, V2(0, B.neckLen*0.38)), V2(-B.neckLen*B.neckS*0.6, 0));
+  const c1 = add(add(N0, V2(0, -B.neckLen*0.45)), V2(B.neckLen*B.neckS, 0));
+  const bz = u => { const m = 1-u; return V2(m*m*m*H.x + 3*m*m*u*c2.x + 3*m*u*u*c1.x + u*u*u*N0.x,
+                                             m*m*m*H.y + 3*m*m*u*c2.y + 3*m*u*u*c1.y + u*u*u*N0.y); };
+  const bzT = u => nrm(V2(bz(Math.min(1,u+0.01)).x - bz(Math.max(0,u-0.01)).x, bz(Math.min(1,u+0.01)).y - bz(Math.max(0,u-0.01)).y));
+  const nExp = 0.9 + 2*clamp(B.neckLen/(B.BL*0.4), 0, 1);   // a short neck is a thick one
+  const wN = s => lerp(B.headR*0.8, bodyH*0.38, Math.pow(s, nExp));
+  const bdir = V2(-Math.cos(B.beakTilt), Math.sin(B.beakTilt)), bn = V2(-bdir.y, bdir.x);
+  return { a, bodyH, fwd, up, back, down, P, topH, botH, N0, H, bz, bzT, wN, bdir, bn };
+}
+
+/* ---- laying the bird ---- */
+function layBird(B){
+  const S = birdShape(B), r = B.r, pl = B.plumage;
+  const { a, bodyH, fwd, up, back, down, P, topH, botH, H } = S;
+  const feathers = [];
+  const put = (tract, coat, form, base, dir, lenW, opt = {}) => {
+    const g = Object.assign({}, FORM[form], coat, opt.g || {});
+    g.len = FORM[form].len; g.width = FORM[form].width*(opt.wk || 1)*(0.92 + r()*0.16);
+    g.curve = (opt.curve ?? 0) + (r()-0.5)*14;
+    feathers.push({ tract, g, x: base.x, y: base.y, dir, k: lenW/g.len, lenW, from: opt.from ?? 0.35, z: opt.z ?? 0, seed: (r()*4294967296) >>> 0, shade: opt.shade ?? 1 });
+  };
+  // a coat chosen by where on the body: dithered across the boundary, so a
+  // countershaded bird blends as a real one does, feather by feather
+  const dither = (x, edge, soft) => x + (r() - 0.5)*soft > edge;
+
+  // ---- the body: a lattice of contour feathers ----
+  const Lb = bodyH*0.42, pitch = Lb*0.3;
+  let row = 0;
+  // the lattice runs on past the front of the egg: a feather is kept by where
+  // its VISIBLE half lands, not its root — the root is under its neighbour, and
+  // judging by the root left the breast's leading edge bare
+  for(let U = a*1.0 + Lb*0.4; U > -a*1.06; U -= pitch, row++){
+    const Uc = clamp(U, -a*0.98, a*0.98);
+    for(let Vv = -botH(Uc)*1.02 + (row%2 ? pitch*0.42 : 0); Vv <= topH(Uc)*1.02; Vv += pitch*0.84){
+      const Uj = U + (r()-0.5)*pitch*0.45, Vj = Vv + (r()-0.5)*pitch*0.45;
+      const x = clamp(Uj/a, -0.99, 0.99);
+      const lim = Vj >= 0 ? topH(x*a) : botH(x*a);
+      const Vn = clamp(Vj/lim, -1.2, 1.2);
+      const turn = 0.08 + 0.36*clamp(-Vn, 0, 1) + 0.4*sstep(0.15, 1, x)*clamp(0.7 - Vn, 0, 1) + (r()-0.5)*0.12;
+      const dir = toward(back, down, turn);
+      let len = Lb*(0.82 + 0.32*sstep(-0.3, 1, -x))*(1 - 0.22*sstep(0.45, 1, x)*clamp(Vn + 0.5, 0, 1))*(0.9 + r()*0.2);
+      // a body feather lies ON the body: its tip is brought in to the outline
+      // rather than left dangling past it, which is what made a fringe of the belly
+      const base = P(Uj, Vj);
+      for(let tries = 0; tries < 6; tries++){
+        const tip = add(base, sc(dir, len*0.92)), tu = tip.x*fwd.x + tip.y*fwd.y, tv = tip.x*up.x + tip.y*up.y;
+        if(Math.abs(tu) < a*1.02 && tv < topH(tu)*1.06 + 2 && tv > -botH(tu)*1.04 - 2) break;
+        len *= 0.85;
+      }
+      if(len < Lb*0.35) continue;
+      { const m = add(base, sc(dir, len*0.7)), mu = m.x*fwd.x + m.y*fwd.y, mv = m.x*up.x + m.y*up.y;
+        if(Math.abs(mu) >= a*0.99 || mv > topH(mu) || mv < -botH(mu)) continue; }
+      const upper = dither(Vn, B.split, 0.35);
+      put(upper ? 'back' : 'breast', upper ? pl.back : pl.breast, 'contour', base, dir, len,
+          { z: 1 - 0.35*x + 0.15*(-Vn), from: 0.5, shade: 1 - 0.26*clamp(-Vn - 0.1, 0, 1) + 0.06*clamp(Vn, 0, 1), g: Vn < -0.55 && x < 0 ? { pig1: tint((upper ? pl.back : pl.breast).pig1, 0, -4, 5) } : null });
+    }
+  }
+
+  // ---- the neck ----
+  const arc = []; let Ssum = 0, prev = S.bz(0);
+  for(let i=0;i<=80;i++){ const p = S.bz(i/80); Ssum += Math.hypot(p.x-prev.x, p.y-prev.y); arc.push(Ssum); prev = p; }
+  const atLen = s => { let i = arc.findIndex(v => v >= s); if(i < 0) i = 80; return i/80; };
+  row = 0;
+  for(let s = B.headR*0.6; s < Ssum; row++){
+    const u = atLen(s), c = S.bz(u), tng = S.bzT(u), n = V2(tng.y, -tng.x), w = S.wN(u);
+    const Ln = clamp(w*0.85, B.headR*0.6, Lb*0.9), pc = Ln*0.3;
+    const nA = Math.max(1, Math.round(2*w/pc));
+    for(let j=0;j<nA;j++){
+      const v = -w + (j + 0.5 + (row%2 ? 0.35 : -0.15) + (r()-0.5)*0.3)*(2*w/nA);
+      if(Math.abs(v) > w) continue;
+      const base = add(add(c, sc(n, v)), sc(tng, (r()-0.5)*pc*0.4));
+      const dir = nrm(add(tng, sc(n, (v/w)*0.22)));
+      const nape = dither(v/w, 0, 0.5);
+      const hooded = dither(u, B.hoodLen, 0.12);
+      const collar = B.collar && Math.abs(u - B.hoodLen) < 0.05;
+      const coat = collar ? Object.assign(plain(pl.breast), { pig1: hsl(40, 6, 92) }) : !hooded ? pl.head : nape ? pl.back : pl.breast;
+      put('neck', coat, 'head', base, dir, Ln*(0.9 + r()*0.2), { z: 0.12 + 0.3*u, from: 0.5, shade: 1 - 0.14*clamp(-v/w, 0, 1) });
+    }
+    s += Ln*0.38;
+  }
+
+  // ---- the head: a velvet of tiny ones ----
+  const rx = B.headR*1.1, ry = B.headR*0.98, Lh = B.headR*0.62, ph = Lh*0.32;
+  row = 0;
+  for(let p = rx; p > -rx*1.05; p -= ph, row++){
+    for(let q = -ry + (row%2 ? ph/2 : 0); q <= ry; q += ph){
+      const pj = p + (r()-0.5)*ph*0.4, qj = q + (r()-0.5)*ph*0.4;
+      if((pj/rx)**2 + (qj/ry)**2 > 1) continue;
+      const base = add(add(H, sc(S.bdir, pj)), sc(S.bn, qj));
+      const drop = 0.08 + 0.55*clamp(-qj/ry, 0, 1) - 0.18*clamp(qj/ry, 0, 1)*clamp(pj/rx, 0, 1) + (r()-0.5)*0.15;
+      const dir = toward(sc(S.bdir, -1), sc(S.bn, -1), drop);
+      put('head', pl.head, 'head', base, dir, Lh*(0.7 + 0.45*(1 - pj/rx)/2)*(0.9 + r()*0.2), { z: 0.03 + 0.06*(1 - pj/rx)/2, from: 0.5 });
+    }
+  }
+  feathers.sort((p, q) => q.z - p.z);
+  const body = feathers.splice(0);
+
+  // ---- the tail, fanned a little and folded ----
+  const tailFs = [];
+  const Tb = P(-a*0.9, topH(-a*0.9)*0.1);
+  const tdir = toward(back, up, B.tailCock);
+  const nT = 9;
+  for(let i=0;i<nT;i++){
+    const off = i/(nT-1) - 0.5;
+    const dir = rot(tdir, off*0.2*(B.facing < 0 ? 1 : 1));
+    const base = add(Tb, sc(up, off*bodyH*0.1));
+    const len = B.tailLen*(1 - (B.tailWedge ? 0.38 : 0.07)*Math.abs(off)*2)*(0.96 + r()*0.08);
+    put('tail', pl.tail, 'tail', base, dir, len, { z: Math.abs(off), from: 0.22,
+      g: B.longTail ? { apexType: 1, width: 56, apex: 70 } : null, curve: off*30 });
+  }
+  feathers.sort((p, q) => q.z - p.z);
+  // the coverts above and below its root
+  for(let i=0;i<5;i++) put('back', pl.back, 'covert', add(Tb, add(sc(back, -bodyH*0.06*i), sc(up, bodyH*0.05))), toward(tdir, down, 0.05), B.tailLen*(0.42 - i*0.03)*(B.longTail ? 0.5 : 1), { from: 0.35 });
+  for(let i=0;i<4;i++) put('breast', pl.breast, 'covert', add(Tb, add(sc(back, -bodyH*0.05*i), sc(up, -bodyH*0.16))), toward(tdir, down, 0.2), B.tailLen*0.32*(B.longTail ? 0.5 : 1), { from: 0.35 });
+  tailFs.push(...feathers.splice(0));
+
+  // ---- the wing, folded ----
+  const WL = B.wingLen, hand = toward(back, down, B.wingDroop);
+  const Wr = P(a*0.48, -botH(a*0.48)*0.04);                        // the bend of the wing
+  const E  = add(add(Wr, sc(hand, WL*0.36)), sc(up, bodyH*0.16));    // the elbow, up under the scapulars
+  const hs = add(Wr, sc(hand, WL*0.05)), he = add(Wr, sc(hand, WL*0.25));
+  const PL = WL*0.64, SL = WL*0.45;
+  const prof = [0.62, 0.66, 0.71, 0.76, 0.82, 0.88, 0.94, 0.99, 1.0, 0.9];
+  for(let i=10;i>=1;i--){        // outermost first: in a folded wing the inner ones lie on top
+    const base = add(L2(hs, he, (i-1)/9), sc(down, i*bodyH*0.008));
+    put('primaries', pl.primaries, 'primary', base, toward(hand, down, 0.012*i), PL*prof[i-1], { from: 0.3, curve: -10 });
+  }
+  for(let j=0;j<9;j++){
+    const base = add(L2(Wr, E, j/8), sc(hand, WL*0.02));
+    put('secondaries', pl.secondaries, 'secondary', base, toward(hand, down, 0.1 + 0.015*j), SL*(1 - 0.03*j), { from: 0.3 });
+  }
+  for(let j=0;j<9;j++){
+    const base = add(add(L2(Wr, E, j/8), sc(up, bodyH*0.065)), sc(hand, WL*0.01));
+    put('coverts', pl.greater, 'covert', base, toward(hand, down, 0.1), SL*0.5, { from: 0.3 });
+  }
+  for(let i=0;i<3;i++){
+    const base = add(add(E, sc(up, bodyH*(0.04 - i*0.02))), sc(hand, -WL*0.04*i));
+    put('tertials', pl.tertials, 'tertial', base, toward(hand, up, 0.03 - i*0.03), WL*0.47*(1 - 0.07*i), { from: 0.3 });
+  }
+  for(let i=0;i<5;i++){
+    put('coverts', pl.primaries, 'covert', add(add(L2(hs, he, i/6), sc(up, bodyH*0.02)), sc(hand, -WL*0.02)), toward(hand, down, 0.03), PL*0.32, { from: 0.3, wk: 0.8 });
+  }
+  for(let i=0;i<3;i++) put('coverts', pl.primaries, 'primary', add(Wr, sc(up, bodyH*(0.05 + 0.02*i))), toward(hand, down, 0.06 + 0.05*i), PL*0.24, { from: 0.25 });
+  for(let j=0;j<8;j++){
+    const base = add(L2(Wr, E, j/7), sc(up, bodyH*0.13));
+    put('coverts', pl.coverts, 'covert', base, toward(hand, down, 0.12), SL*0.33, { from: 0.32 });
+  }
+  for(let k=0;k<4;k++){
+    const n = 9 + 3*k;
+    for(let j=0;j<n;j++){
+      const t = j/(n-1);
+      const base = add(add(L2(add(Wr, sc(fwd, -bodyH*0.02*k)), E, t), sc(up, bodyH*(0.19 + 0.055*k))), V2((r()-0.5)*3, (r()-0.5)*3));
+      put('coverts', pl.coverts, 'covert', base, toward(hand, down, 0.14), SL*(0.25 - 0.035*k)*(0.9 + r()*0.2), { from: 0.32 });
+    }
+  }
+  // the scapulars, off the shoulder over the top of the folded wing
+  for(let k=0;k<2;k++) for(let j=0;j<7;j++){
+    const U = lerp(a*0.35, -a*0.25, j/6), base = P(U, topH(U)*(0.62 - 0.22*k));
+    put('scapulars', pl.back, 'tertial', base, toward(back, down, 0.06 + 0.05*k), Lb*(1.35 + 0.1*k), { from: 0.35 });
+  }
+  // the side pocket: flank feathers drawn back over the wing's lower edge
+  if(B.tucked) for(let j=0;j<8;j++){
+    const U = lerp(a*0.5, -a*0.3, j/7), base = P(U, -botH(U)*0.08);
+    put('pocket', pl.breast, 'contour', base, toward(back, down, 0.45 - j*0.03), Lb*1.25, { from: 0.38, shade: 0.9 });
+  }
+  const wing = feathers.splice(0);
+
+  // ---- a crest ----
+  const crestFs = [];
+  if(B.crest === 'plume' || B.crest === 'tuft'){
+    const Cr = add(add(H, sc(S.bdir, -B.headR*0.45)), sc(S.bn, B.headR*0.7));
+    const n = B.crest === 'plume' ? 6 : 8;
+    for(let i=0;i<n;i++){
+      const dir = toward(sc(S.bdir, -1), S.bn, (B.crest === 'plume' ? 0.12 : 0.9) + i*(B.crest === 'plume' ? 0.07 : 0.11) + (r()-0.5)*0.1);
+      put('crest', pl.head, B.crest, Cr, dir, B.headR*(B.crest === 'plume' ? 2.4 + r()*1.0 : 1.1 + r()*0.4), { from: 0, z: i });
+    }
+    crestFs.push(...feathers.splice(0));
+  }
+  return { S, body, tailFs, wing, crestFs };
+}
+
+/* ---- the bare parts: legs, bill, eye ---- */
+function legsAndFeet(B, S, near){
+  const r = mulberry(hashStr('legs · ' + B.ref + near)());
+  const a = S.a, Hp = S.P(-a*0.04 + (near ? 0 : -a*0.12), -S.botH(-a*0.04)*0.6);
+  const Gy = Hp.y + B.legLen;
+  const F = V2(Hp.x + (near ? -B.BL*0.02 : B.BL*0.07), Gy - (near ? 0 : 3));
+  const J = V2(lerp(Hp.x, F.x, 0.55) + B.legLen*0.1, lerp(Hp.y, F.y, 0.52));
+  const col = hexToRgb(B.legCol), c = near ? col : sink(col, 0.42);
+  const wT = B.BL*(0.036 - B.tall*0.01), wK = wT*1.6;
+  let s = '';
+  const st = (d, cc, w, op) => `<path d="${d}" fill="none" stroke="${hx(cc)}" stroke-width="${w.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"${op ? ` opacity="${op}"` : ''}/>`;
+  s += st(`M${pt(Hp.x,Hp.y)}L${pt(J.x,J.y)}`, c, wK);
+  s += st(`M${pt(J.x,J.y)}L${pt(F.x,F.y)}`, c, wT);
+  s += `<circle cx="${I(J.x)}" cy="${I(J.y)}" r="${(wT*0.75).toFixed(1)}" fill="${hx(c)}"/>`;
+  // the scutes
+  if(near){
+    let d = '';
+    for(let i=1;i<9;i++){ const p = L2(J, F, i/9); d += `M${pt(p.x - wT*0.45, p.y)}l${pt(wT*0.9, -wT*0.12)}`; }
+    s += st(d, sink(col, 0.45), Math.max(0.8, wT*0.12), 0.6);
+    s += st(`M${pt(J.x - wT*0.25, J.y + 3)}L${pt(F.x - wT*0.25, F.y - 6)}`, lift(col, 0.4), Math.max(0.8, wT*0.22), 0.6);
+  }
+  // the toes, three forward and one behind, and a web between if it swims
+  const toeL = B.BL*(0.1 + B.tall*0.06);
+  const toes = [-0.32, 0.0, 0.3].map(da => add(F, sc(V2(-Math.cos(da), Math.sin(da)*0.35), toeL*(da ? 0.85 : 1))));
+  if(B.web) s += `<path d="M${pt(F.x,F.y)}L${pt(toes[0].x,toes[0].y)}Q${cat(pt(F.x - toeL*0.75, F.y + 2), pt(toes[2].x, toes[2].y))}Z" fill="${hx(mul(c, 0.82))}" opacity=".92"/>`;
+  s += st(toes.map(t => `M${pt(F.x,F.y)}L${pt(t.x,t.y)}`).join('') + `M${pt(F.x,F.y)}l${pt(toeL*0.35, 1)}`, c, wT*0.6);
+  s += st(toes.map(t => `M${pt(t.x + 1, t.y)}l${pt(-wT*0.5, 0.5)}`).join(''), UMBER, wT*0.35, 0.8);
+  return { svg: s, Gy, F };
+}
+
+function billAndEye(B, S, lightB){
+  const R = B.headR, H = S.H, bd = S.bdir, bn = S.bn;
+  const D = R*{dagger:0.36, flat:0.32, hook:0.5, cone:0.56}[B.beak], BLk = B.beakLen;
+  const Hb = add(H, sc(bd, R*0.78));
+  const bp = (u, v) => { const p = add(add(Hb, sc(bd, u*BLk)), sc(bn, v*D)); return pt(p.x, p.y); };
+  const col = hexToRgb(B.beakCol);
+  let s = '';
+  // bare skin first, then the bill, then the eye
+  const Ec = add(add(H, sc(bd, R*0.32)), sc(bn, R*0.24));
+  if(B.face){
+    const fc = add(Ec, sc(bd, R*0.25));
+    s += `<path fill="${B.face}" d="${blob(fc.x, fc.y, bd.x, bd.y, R*0.55, R*0.2)}"/>`;
+    if(B.wattle){ const w0 = add(add(Hb, sc(bd, -R*0.25)), sc(bn, -D*1.1)); s += `<path fill="${B.face}" d="${blob(w0.x, w0.y + R*0.3, 0.15, 1, R*0.42, R*0.16)}"/>`; }
+  }
+  const U = {
+    dagger: [`M${bp(-0.1,1)}Q${cat(bp(0.45,0.6), bp(1,0.02))}L${bp(0.9,-0.02)}L${bp(-0.05,-0.05)}Z`,
+             `M${bp(-0.05,-0.05)}L${bp(0.93,-0.03)}Q${cat(bp(0.45,-0.5), bp(-0.1,-0.85))}Z`],
+    flat:   [`M${bp(-0.1,1)}Q${cat(bp(0.3,0.75), bp(0.6,0.55))}Q${cat(bp(1.03,0.5), bp(1,0.1))}Q${cat(bp(0.98,-0.1), bp(0.85,-0.08))}L${bp(-0.05,-0.1)}Z`,
+             `M${bp(-0.05,-0.1)}L${bp(0.85,-0.1)}Q${cat(bp(0.5,-0.45), bp(-0.1,-0.7))}Z`],
+    hook:   [`M${bp(-0.1,1)}Q${cat(bp(0.6,1.0), bp(1.0,0.2))}Q${cat(bp(1.08,-0.35), bp(0.85,-0.6))}Q${cat(bp(0.85,-0.1), bp(0.6,-0.05))}L${bp(-0.05,-0.05)}Z`,
+             `M${bp(-0.05,-0.05)}L${bp(0.62,-0.08)}Q${cat(bp(0.4,-0.6), bp(-0.1,-0.8))}Z`],
+    cone:   [`M${bp(-0.1,1)}Q${cat(bp(0.5,0.8), bp(1,0))}L${bp(-0.05,0)}Z`,
+             `M${bp(-0.05,0)}L${bp(1,0)}Q${cat(bp(0.5,-0.8), bp(-0.1,-1))}Z`]
+  }[B.beak];
+  s += `<path fill="${hx(mul(col, 0.74))}" d="${U[1]}"/><path fill="${hx(col)}" d="${U[0]}"/>`;
+  s += `<path fill="none" stroke="${hx(lift(col, 0.45))}" stroke-width="${(R*0.07).toFixed(1)}" stroke-linecap="round" opacity=".7" d="M${bp(0.02,0.8)}Q${cat(bp(0.45,0.5), bp(0.88,0.14))}"/>`;
+  s += `<path fill="none" stroke="${hx(UMBER)}" stroke-width="${(R*0.045).toFixed(1)}" stroke-linecap="round" opacity=".8" d="M${bp(-0.05,-0.04)}L${bp(B.beak === 'hook' ? 0.6 : 0.88,-0.04)}"/>`;
+  { const n = add(add(Hb, sc(bd, BLk*0.22)), sc(bn, D*0.36)); s += `<path fill="${hx(sink(col,0.6))}" d="${blob(n.x, n.y, bd.x, bd.y, R*0.09, R*0.025)}"/>`; }
+  if(B.beak === 'flat'){ const n = add(add(Hb, sc(bd, BLk*0.95)), sc(bn, D*0.28)); s += `<path fill="${hx(sink(col,0.5))}" d="${blob(n.x, n.y, bd.x, bd.y, R*0.1, R*0.06)}"/>`; }
+  // the eye: wet, dark, and with the window in it
+  const re = R*0.17;
+  if(B.eyeRing) s += `<circle cx="${I(Ec.x)}" cy="${I(Ec.y)}" r="${(re*1.5).toFixed(1)}" fill="${B.eyeRing}"/>`;
+  s += `<circle cx="${I(Ec.x)}" cy="${I(Ec.y)}" r="${(re*1.12).toFixed(1)}" fill="#120c07"/>`;
+  s += `<circle cx="${I(Ec.x)}" cy="${I(Ec.y)}" r="${re.toFixed(1)}" fill="${B.iris}"/>`;
+  s += `<circle cx="${I(Ec.x)}" cy="${I(Ec.y)}" r="${(re*0.5).toFixed(1)}" fill="#070503"/>`;
+  s += `<circle cx="${(Ec.x + lightB.x*re*0.42).toFixed(1)}" cy="${(Ec.y + lightB.y*re*0.42).toFixed(1)}" r="${(re*0.24).toFixed(1)}" fill="#fbf6ea" opacity=".92"/>`;
+  s += `<circle cx="${(Ec.x - lightB.x*re*0.35).toFixed(1)}" cy="${(Ec.y - lightB.y*re*0.3).toFixed(1)}" r="${(re*0.1).toFixed(1)}" fill="#fbf6ea" opacity=".5"/>`;
+  s += `<path fill="none" stroke="#120c07" stroke-width="${(re*0.25).toFixed(1)}" stroke-linecap="round" opacity=".55" d="M${pt(Ec.x - re*1.1, Ec.y - re*0.5)}Q${cat(pt(Ec.x, Ec.y - re*1.6), pt(Ec.x + re*1.1, Ec.y - re*0.5))}"/>`;
+  // the crowned crane's spray of gold wire
+  if(B.crest === 'crown'){
+    const r = mulberry(hashStr('crown · ' + B.ref)());
+    const Cr = add(add(H, sc(bd, -R*0.15)), sc(bn, R*0.85));
+    let d = '', tips = '';
+    for(let i=0;i<46;i++){
+      const ang = -PI/2 + (r() - 0.45)*2.1, len = R*(1.2 + r()*0.9);
+      const e = add(Cr, V2(Math.cos(ang)*len, Math.sin(ang)*len*0.95));
+      const m = add(L2(Cr, e, 0.5), V2((r()-0.5)*R*0.2, (r()-0.5)*R*0.2));
+      d += `M${pt(Cr.x, Cr.y)}Q${cat(pt(m.x, m.y), pt(e.x, e.y))}`;
+      tips += `M${pt(e.x, e.y)}l${pt(Math.cos(ang)*R*0.12, Math.sin(ang)*R*0.12)}`;
+    }
+    s += `<path fill="none" stroke="#d6bf72" stroke-width="${(R*0.035).toFixed(1)}" opacity=".9" d="${d}"/><path fill="none" stroke="#2a2014" stroke-width="${(R*0.06).toFixed(1)}" stroke-linecap="round" d="${tips}"/>`;
+  }
+  return { svg: s, tip: add(Hb, sc(bd, BLk)) };
+}
+
+/* ============================================================================
+   THE SCENE — a menagerie at evening
+   ----------------------------------------------------------------------------
+   Dark trees to the left, a sky going gold behind them on the right, a stone
+   ledge at a pool, and on the water one feather. The picture this page is
+   after is called, by the people who love it, The Floating Feather; so there
+   is always one. It is the bird's own.
+   ============================================================================ */
+function paintScene(r, W, H, GY){
+  let s = `<rect width="${W}" height="${H}" fill="url(#sky)"/>`;
+  // clouds: big soft bodies of cream and grey, lit from below on the right
+  let cl = '';
+  for(let i=0;i<11;i++){
+    const x = 430 + r()*480, y = 190 + r()*330, rw = 60 + r()*120, rh = 26 + r()*40;
+    const c = r() < 0.5 ? '#e3d3a4' : r() < 0.5 ? '#b9b39a' : '#8d8f86';
+    cl += `<ellipse cx="${I(x)}" cy="${I(y)}" rx="${I(rw)}" ry="${I(rh)}" fill="${c}" opacity="${(0.45 + r()*0.4).toFixed(2)}"/>`;
+  }
+  s += `<g filter="url(#soft)">${cl}</g>`;
+  // the far trees along the horizon, with a cypress or two
+  let d = `M200 ${GY}L200 640`;
+  for(let x = 200; x <= W + 20; x += 18){ d += `L${x} ${I(600 + Math.sin(x*0.02 + r())*18 + r()*22)}`; }
+  d += `L${W+20} ${GY}Z`;
+  s += `<path fill="#2b2d1d" d="${d}"/>`;
+  let cy = '';
+  for(let i=0;i<3;i++){ const x = 560 + r()*320, h = 120 + r()*170;
+    cy += `<path fill="#22261a" d="M${I(x-14)} 640Q${I(x-16)} ${I(640-h*0.6)} ${I(x)} ${I(640-h)}Q${I(x+16)} ${I(640-h*0.6)} ${I(x+14)} 640Z"/>`; }
+  s += cy;
+  // a stone urn on its plinth, half lost in the gloom
+  // the great dark tree mass to the left, its leaves catching the light toward the sky
+  // a dark mass whose edge is LEAVES: sprays silhouetted against the sky, and
+  // the outermost of them catching the last of the light
+  const edge = y => 470 - y*0.25 + Math.sin(y*0.03)*60 + Math.sin(y*0.11 + 1.3)*22;
+  let td = `M-10 -10L${I(edge(0))} -10`;
+  for(let y = 0; y <= 780; y += 40){ const x = edge(y), xn = edge(y + 20);
+    td += `Q${I(x + 30)} ${y + 10} ${I(xn)} ${y + 20}`; }
+  td += 'L-10 790Z';
+  s += `<path fill="#17140c" d="${td}"/>`;
+  const leafCols = ['#1d1a0f','#2b2a17','#3a3820','#4b4627','#5e5531'];
+  const leaves = Board(), lr = r;
+  for(let i=0;i<520;i++){
+    const y = lr()*780, e = edge(y);
+    const deep = Math.pow(lr(), 1.8);                       // most of them at the edge
+    const x = e + 26 - deep*e*0.95 + (lr()-0.5)*20;
+    const lit = clamp(1 - deep*2.2, 0, 1)*(1 - y/1300)*(0.6 + lr()*0.6);
+    const c = hexToRgb(leafCols[clamp(I(lit*4), 0, 4)]);
+    const a = lr()*PI*2;
+    leaves.fill(1, c, dab(x, y, Math.cos(a), Math.sin(a), 9 + lr()*13, 2.2 + lr()*2.2, lr), 0.9);
+  }
+  s += leaves.out();
+  // small birds, high up and far off
+  let fl = '';
+  for(let i=0;i<5;i++){ const x = 560 + r()*300, y = 120 + r()*260, w = 4 + r()*6;
+    fl += `M${I(x-w)} ${I(y-w*0.4)}Q${I(x-w*0.4)} ${I(y-w*0.6)} ${I(x)} ${I(y)}Q${I(x+w*0.4)} ${I(y-w*0.6)} ${I(x+w)} ${I(y-w*0.4)}`; }
+  s += `<path fill="none" stroke="#2a2418" stroke-width="1.6" stroke-linecap="round" d="${fl}"/>`;
+  // the ledge: lit top, dark face, moss in the joints
+  s += `<path fill="#45381f" d="M-10 ${GY-14}Q300 ${GY-24} ${W+10} ${GY-6}V${GY+60}H-10Z"/>`;
+  s += `<path fill="#6a5636" opacity=".8" d="M-10 ${GY-14}Q300 ${GY-24} ${W+10} ${GY-6}V${GY+4}Q300 ${GY-10} -10 ${GY}Z"/>`;
+  s += `<path fill="#33291a" d="M-10 ${GY+60}H${W+10}V${GY+102}H-10Z"/>`;
+  s += `<path fill="none" stroke="#1c160d" stroke-width="2" d="M${I(160 + r()*80)} ${GY+60}v42M${I(520 + r()*120)} ${GY+60}v42"/>`;
+  const moss = Board();
+  for(let i=0;i<70;i++){ const x = r()*W, y = GY + 50 + r()*20, a = -PI/2 + (r()-0.5)*1.4;
+    moss.fill(1, hexToRgb(r() < 0.5 ? '#4b5228' : '#3a4020'), dab(x, y, Math.cos(a), Math.sin(a), 6 + r()*10, 1.6, r)); }
+  s += moss.out();
+  // the pool, with the evening in it
+  s += `<rect x="-10" y="${GY+102}" width="${W+20}" height="${H-GY}" fill="url(#pool)"/>`;
+  let rf = '';
+  for(let i=0;i<34;i++){ const x = 380 + r()*520, y = GY + 112 + r()*(H - GY - 116), w = 20 + r()*90;
+    rf += `M${I(x)} ${I(y)}h${I(w)}`; }
+  s += `<path fill="none" stroke="#a89c74" stroke-width="2.2" stroke-linecap="round" opacity=".28" d="${rf}"/>`;
+  // a few reeds at the front left
+  let rd = '';
+  for(let i=0;i<14;i++){ const x = 10 + r()*150, h = 50 + r()*120, lean = (r()-0.3)*40;
+    rd += `M${I(x)} ${H+4}Q${I(x + lean*0.3)} ${I(H - h*0.6)} ${I(x + lean)} ${I(H - h)}`; }
+  s += `<path fill="none" stroke="#3d3a1e" stroke-width="2.4" stroke-linecap="round" d="${rd}"/>`;
+  return s;
+}
+
+function sceneDefs(){
+  return `<linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#323d48"/><stop offset=".3" stop-color="#5e655f"/><stop offset=".52" stop-color="#bba977"/>
+      <stop offset=".63" stop-color="#8d7d52"/><stop offset=".8" stop-color="#2e2718"/><stop offset="1" stop-color="#1c160d"/></linearGradient>
+    <linearGradient id="pool" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2a22"/><stop offset="1" stop-color="#121109"/></linearGradient>`;
+}
+
+/* ============================================================================
+   PAINTING THE BIRD
+   ============================================================================ */
+function paintBird(ref, oil, showTracts){
+  const W = 900, H = 1000, GY = 802;
+  const B = birdFrom(ref);
+  const lay = layBird(B);
+  const S = lay.S;
+  const legN = legsAndFeet(B, S, true), legF = legsAndFeet(B, S, false);
+  const lightB = V2(B.facing < 0 ? -0.6 : 0.6, -0.8);
+  const bill = billAndEye(B, S, lightB);
+
+  // the bird's extent, from its bones rather than its feathers, to fit it to the canvas
+  const all = [...lay.body, ...lay.tailFs, ...lay.wing, ...lay.crestFs];
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity;
+  for(const f of all){ const tip = add(V2(f.x, f.y), sc(f.dir, f.lenW*0.9));
+    x0 = Math.min(x0, f.x, tip.x); x1 = Math.max(x1, f.x, tip.x); y0 = Math.min(y0, f.y, tip.y); }
+  x0 = Math.min(x0, bill.tip.x, legN.F.x - B.BL*0.12); x1 = Math.max(x1, bill.tip.x, legF.F.x + B.BL*0.06);
+  const Gy = legN.Gy;
+  const k = Math.min(660/(Gy - y0), 740/(x1 - x0));
+  const sx = B.facing < 0 ? k : -k;
+  const tx = 470 - sx*(x0 + x1)/2, ty = GY - Gy*k;
+  const toWorld = p => V2(tx + sx*p.x, ty + k*p.y);
+
+  // the light that falls across the whole bird, from the upper left of the room
+  const cxb = (x0 + x1)/2, cyb = (y0 + Gy)/2, hwb = (x1 - x0)/2, hhb = (Gy - y0)/2;
+  const stats = {};
+  function draw(f, extra = 1){
+    const angR = Math.atan2(f.dir.y, f.dir.x) + PI/2;
+    const ca = Math.cos(-angR), sa = Math.sin(-angR);
+    const light = V2(lightB.x*ca - lightB.y*sa, lightB.x*sa + lightB.y*ca);
+    const shW = V2(B.facing < 0 ? 2.5 : -2.5, 3.2);
+    const sh = sc(V2(shW.x*ca - shW.y*sa, shW.x*sa + shW.y*ca), 1/(k*f.k));
+    const nx = (f.x - cxb)/hwb, ny = (f.y - cyb)/hhb;
+    const tone = clamp(1 + 0.24*(nx*lightB.x + ny*lightB.y), 0.66, 1.2)*extra*f.shade;
+    const px = f.lenW*k;
+    const det = clamp((px - 10)/300, 0.03, 0.62);
+    const grain = Math.max(1, Math.floor(0.4/(k*f.k)));
+    const ink = paintFeather(f.g, { detail: det, from: f.from, seed: f.seed, light, tone, shadow: px > 34 ? sh : null, grain });
+    const deg = angR*180/PI;
+    const st = stats[f.tract] = stats[f.tract] || { n: 0, bytes: 0 }; st.n++; st.bytes += ink.length;
+    return `<g transform="translate(${f.x.toFixed(1)} ${f.y.toFixed(1)})rotate(${deg.toFixed(1)})scale(${(f.k*grain).toPrecision(4)})">${ink}</g>`;
+  }
+
+  // the under-painting: one dark shape, so nothing between the feathers is a hole
+  // the under-painting: the bird blocked in, dark, before a feather goes on — mantle
+  // above, breast below, the head's own colour up the neck — so anything showing
+  // between the feathers is that colour in shadow, and never a hole
+  const pl0 = B.plumage, dk = c => hx(sink(hexToRgb(c), 0.55));
+  const gA = S.P(0, S.topH(0)), gB = S.P(0, -S.botH(0));
+  let up = 'M';
+  for(let i=0;i<=24;i++){ const U = lerp(S.a, -S.a, i/24)*0.94, p = S.P(U, S.topH(U)*0.9); up += pt(p.x, p.y) + 'L'; }
+  for(let i=0;i<=24;i++){ const U = lerp(-S.a, S.a, i/24)*0.94, p = S.P(U, -S.botH(U)*0.9); up += pt(p.x, p.y) + (i < 24 ? 'L' : 'Z'); }
+  const nl = [], nr = [];
+  for(let i=0;i<=16;i++){ const u = i/16, c = S.bz(u), t = S.bzT(u), n = V2(t.y, -t.x), w = S.wN(u)*0.85;
+    nl.push(pt(c.x + n.x*w, c.y + n.y*w)); nr.unshift(pt(c.x - n.x*w, c.y - n.y*w)); }
+  const underSvg = `<defs><linearGradient id="ub" gradientUnits="userSpaceOnUse" x1="${I(gA.x)}" y1="${I(gA.y)}" x2="${I(gB.x)}" y2="${I(gB.y)}">`
+    + `<stop offset=".3" stop-color="${dk(pl0.back.pig1)}"/><stop offset=".7" stop-color="${dk(pl0.breast.pig1)}"/></linearGradient></defs>`
+    + `<path fill="url(#ub)" d="${up}"/><path fill="${dk(pl0.head.pig1)}" d="M${nl.join('L')}L${nr.join('L')}Z"/>`
+    + `<ellipse cx="${I(S.H.x)}" cy="${I(S.H.y)}" rx="${I(B.headR*0.9)}" ry="${I(B.headR*0.85)}" fill="${dk(pl0.head.pig1)}"/>`;
+
+  const parts = [];
+  parts.push(legF.svg);
+  for(const f of lay.tailFs) parts.push(draw(f));
+  parts.push(legN.svg);
+  parts.push(underSvg);
+  for(const f of lay.body) parts.push(draw(f, f.region === 'belly' ? 0.85 : 1));
+  for(const f of lay.wing) parts.push(draw(f, 1.04));
+  parts.push(bill.svg);
+  for(const f of lay.crestFs) parts.push(draw(f));
+  const birdInk = parts.join('');
+
+  // the bird's own shadow on the stone
+  const foot = toWorld(V2((legN.F.x + legF.F.x)/2, Gy));
+  const shadow = `<ellipse cx="${I(foot.x + (B.facing < 0 ? 40 : -40))}" cy="${GY + 6}" rx="${I(B.BL*k*0.62)}" ry="${I(B.BL*k*0.07 + 6)}" fill="#0c0804" opacity=".55" filter="url(#soft)"/>`;
+
+  // the floating feather, and one dropped on the ledge: the bird's own
+  const r = mulberry(hashStr('pool · ' + ref)());
+  const pool = [...lay.wing.filter(f => f.tract === 'coverts'), ...lay.body];
+  const pickF = () => pool[Math.floor(r()*pool.length)];
+  const lying = (f, x, y, len, rotDeg, squash, op = 1) => {
+    const kk = len/f.g.len;
+    const ink = paintFeather(f.g, { detail: 0.85, from: 0, seed: f.seed ^ 77, light: V2(-0.4, -0.9) });
+    return `<g opacity="${op}" transform="translate(${I(x)} ${I(y)})scale(1 ${squash})rotate(${rotDeg})scale(${kk.toFixed(4)})">${ink}</g>`;
+  };
+  const ff = pickF(), fx = B.facing < 0 ? 620 + r()*180 : 120 + r()*160, fy = GY + 150 + r()*30, fr = (r() < 0.5 ? -1 : 1)*(70 + r()*40);
+  let floating = `<ellipse cx="${I(fx)}" cy="${I(fy + 4)}" rx="90" ry="11" fill="#0a0904" opacity=".5" filter="url(#soft)"/>`;
+  floating += `<ellipse cx="${I(fx)}" cy="${I(fy)}" rx="112" ry="16" fill="none" stroke="#b8ab80" stroke-width="1.6" opacity=".3"/>`;
+  floating += `<ellipse cx="${I(fx + 6)}" cy="${I(fy + 2)}" rx="150" ry="23" fill="none" stroke="#b8ab80" stroke-width="1.2" opacity=".18"/>`;
+  floating += lying(ff, fx, fy, 175, fr, 0.42);
+  const lf = pickF(), lx = foot.x + (B.facing < 0 ? -150 - r()*80 : 150 + r()*80);
+  const dropped = lying(lf, clamp(lx, 60, 840), GY + 34, 120, (r() < 0.5 ? -1 : 1)*(60 + r()*50), 0.5);
+
+  const rs = mulberry(hashStr('scene · ' + ref)());
+  const scene = paintScene(rs, W, H, GY);
+  const birdG = `<g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)})scale(${sx.toFixed(4)} ${k.toFixed(4)})">${birdInk}</g>`;
+
+  // the pterylosis, on request: every feather's root, and which way it points
+  let tracts = '';
+  if(showTracts){
+    const TC = { head:'#f2d14b', neck:'#e0954a', back:'#6fb0dd', breast:'#e08fb0', primaries:'#8fe07a', secondaries:'#3fc9a0',
+                 tertials:'#2aa9b8', coverts:'#c9e86f', scapulars:'#b693f0', tail:'#ff7a5c', pocket:'#f0b6d0', crest:'#ffffff' };
+    const byT = {};
+    for(const f of all){ const a0 = toWorld(V2(f.x, f.y)), a1 = toWorld(add(V2(f.x, f.y), sc(f.dir, f.lenW*0.45)));
+      (byT[f.tract] = byT[f.tract] || []).push(`M${pt(a0.x, a0.y)}L${pt(a1.x, a1.y)}`); }
+    for(const t in byT) tracts += `<path fill="none" stroke="${TC[t] || '#fff'}" stroke-width="1.6" stroke-linecap="round" opacity=".9" d="${byT[t].join('')}"/>`;
+    let ly = 40; tracts += `<rect x="18" y="22" width="150" height="${Object.keys(byT).length*19 + 14}" fill="#120d08" opacity=".7"/>`;
+    for(const t in byT){ tracts += `<circle cx="34" cy="${ly}" r="5" fill="${TC[t]}"/><text x="46" y="${ly + 4}" font-family="monospace" font-size="12" fill="#efe6d2">${t} · ${byT[t].length}</text>`; ly += 19; }
+  }
+
+  const defs = `<defs>${oilDefs(W, H)}${sceneDefs()}</defs>`;
+  const label = `<text x="${W - 26}" y="${H - 22}" text-anchor="end" font-family="Georgia, serif" font-style="italic" font-size="15" fill="#8a7650" opacity=".8">${escXml(ref)}</text>`;
+  const svg = defs + `<g${oil ? ' filter="url(#oil)"' : ''}>${scene}${shadow}${dropped}${birdG}${floating}${label}</g>` + (oil ? varnish(W, H) : '') + tracts;
+
+  const n = t => all.filter(f => f.tract === t).length;
+  const pl = B.plumage.kinds;
+  const caption = `${all.length} feathers, laid by tract — ${n('tail')} in the tail, ${n('primaries')} primaries, ${n('secondaries')} secondaries, `
+    + `${n('tertials')} tertials, ${n('coverts')} coverts, ${n('scapulars')} scapulars, ${n('back') + n('breast') + n('pocket')} on the body, `
+    + `${n('neck')} up the neck and ${n('head')} on the head${lay.crestFs.length ? ', and a crest' : B.crest === 'crown' ? ', and a crown of gold wire' : ''}. `
+    + `A ${B.tall > 0.6 ? 'tall' : B.tall > 0.3 ? 'middling' : 'low-slung'} bird with a ${B.beak === 'flat' ? 'broad flat' : B.beak} bill`
+    + `${pl.headKind === 'hood' ? ', a hood' : pl.headKind === 'pale' ? ', a pale head' : ''}${pl.breastKind === 'warm' ? ', a warm breast' : pl.breastKind === 'pale' ? ', a pale breast' : ''}`
+    + `${pl.wingBar ? ', a wing-bar' : ''}${pl.speculum ? ', a speculum' : ''}. And on the water, one of its own.`;
+  return { svg, W, H, count: all.length, bytes: birdInk.length, caption, stats };
+}
+function escXml(s){ return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+/* ============================================================================
+   THE PAGE
+   ============================================================================ */
+const el = id => document.getElementById(id);
+let mode = 'bird';
+const kb = n => n < 1024 ? n + ' B' : (n/1024).toFixed(n < 10240 ? 1 : 0) + ' KB';
+
+function show(){
+  const ref = el('coord').value.trim() || 'origin';
+  const oil = el('tOil').checked;
+  const canvas = el('canvas');
+  const t0 = performance.now();
+  if(mode === 'feather'){
+    const r = paintOneFeather(ref, oil);
+    canvas.setAttribute('viewBox', `0 0 ${r.W} ${r.H}`);
+    canvas.innerHTML = r.svg;
+    el('readout').textContent = `one feather · painted in ${kb(r.bytes)} · ${(performance.now()-t0).toFixed(0)} ms`;
+    el('note').innerHTML = `The same feather Feaffer engraves at this grid reference, laid in with a brush instead. <a href="index.html#${encodeURIComponent(ref)}">See it engraved →</a>`;
+  } else {
+    const r = paintBird(ref, oil, el('tTracts').checked);
+    canvas.setAttribute('viewBox', `0 0 ${r.W} ${r.H}`);
+    canvas.innerHTML = r.svg;
+    const total = canvas.outerHTML.length;
+    el('readout').textContent = `${r.count} feathers on the bird and two fallen · the whole painting ${kb(total)} (the bird ${kb(r.bytes)}) · ${(performance.now()-t0).toFixed(0)} ms`;
+    el('note').textContent = r.caption;
+  }
+  history.replaceState(null, '', '#' + encodeURIComponent(ref) + (mode === 'feather' ? '~feather' : ''));
+}
+function wander(){
+  const letters='ABCDEFGHJKLMNPRSTUVWXYZ';
+  const g=letters[Math.floor(Math.random()*letters.length)]+letters[Math.floor(Math.random()*letters.length)];
+  const e=Math.floor(Math.random()*9999).toString().padStart(4,'0');
+  const n=Math.floor(Math.random()*9999).toString().padStart(4,'0');
+  el('coord').value = `${g} ${e} ${n}`; show();
+}
+function setMode(m){ mode = m;
+  el('mBird').setAttribute('aria-pressed', m === 'bird'); el('mFeather').setAttribute('aria-pressed', m === 'feather');
+  show(); }
+el('conjure').addEventListener('click', show);
+el('wander').addEventListener('click', wander);
+el('coord').addEventListener('keydown', e => { if(e.key === 'Enter') show(); });
+el('mBird').addEventListener('click', () => setMode('bird'));
+el('mFeather').addEventListener('click', () => setMode('feather'));
+el('tTracts').addEventListener('change', show);
+el('tOil').addEventListener('change', show);
+el('save').addEventListener('click', () => {
+  const src = '<?xml version="1.0" encoding="UTF-8"?>\n' + el('canvas').outerHTML.replace(' aria-label="A painted bird"', '');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([src], {type:'image/svg+xml'}));
+  a.download = 'feaffer-oils_' + (el('coord').value.trim().replace(/\s+/g,'-') || 'specimen') + (mode === 'feather' ? '_feather' : '') + '.svg';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+});
+(function(){
+  const h = decodeURIComponent(location.hash.replace(/^#/, '')).trim();
+  if(h){ const [ref, m] = h.split('~'); el('coord').value = ref; if(m === 'feather') mode = 'feather'; }
+  el('mBird').setAttribute('aria-pressed', mode === 'bird'); el('mFeather').setAttribute('aria-pressed', mode === 'feather');
+  if(h) show(); else wander();
+})();
+</script>
+</body>
+</html>
